@@ -3,7 +3,13 @@ informative SNPs.
 
 the SNP haplotype and the structure are stutter-invariant (only CE moves), so within one
 (haplotype, structure) branch the CE spread is the allele plus its stutter. only the informative
-SNPs go into the haplotype; a read missing one keeps a "." there.
+SNPs go into the haplotype.
+
+a position a read doesn't have - "." not covered, "-" a deletion - is missing, not a value. it
+used to go into the string as a character, so a read that agreed with every base it did see
+still ended up in a branch of its own. now it gets shared over the haplotypes it could still be.
+D7S820 was coming out with 25 haplotypes for two people, and the major's deletion shadow (8.5%
+of the locus) was bigger than a real minor haplotype (2.0%).
 """
 
 from collections import Counter, defaultdict
@@ -31,15 +37,66 @@ def phasing(pattern_rows, legend_rows, config):
             pos, rsid, ref, alt = legend[locus][i]
             informative_rows.append((locus, i, pos, rsid, ref, alt))
 
-        molecules = Counter()
-        for ce, structure, pattern in rows:
-            hap = "".join(pattern[i] for i in informative) if informative else "."
-            molecules[(hap, structure, ce)] += 1
+        molecules = defaultdict(float)
+        if not informative:
+            for ce, structure, _pattern in rows:
+                molecules[(".", structure, ce)] += 1.0
+        else:
+            observed = ["".join(pattern[i] for i in informative) for _ce, _s, pattern in rows]
+            weights = _assign(Counter(observed), config)
+            for (ce, structure, _pattern), hap in zip(rows, observed, strict=True):
+                for target, share in weights[hap].items():
+                    molecules[(target, structure, ce)] += share
         for (hap, structure, ce), n in molecules.items():
-            molecule_rows.append((locus, hap, structure, ce, n))
+            if n > 0:
+                molecule_rows.append((locus, hap, structure, ce, round(n, 4)))
 
     molecule_rows.sort(key=lambda r: (r[0], r[1], -r[4]))
     return molecule_rows, informative_rows
+
+
+MISSING = ".-"
+
+
+def _assign(counts, config):
+    """observed haplotype -> {real haplotype: share of the read}.
+
+    a haplotype is real if it was called outright on at least min_hap_support of the locus.
+    anything else - a read with a gap, or the one-off string a wrong base call makes - is shared
+    over the real ones it could have come from, by how much depth they hold.
+    """
+    total = sum(counts.values())
+    concrete = {h: n for h, n in counts.items() if not set(h) & set(MISSING)}
+    real = {h: n for h, n in concrete.items() if n >= config.min_hap_support * total}
+    if not real:
+        return {h: {h: 1.0} for h in counts}  # nothing solid to fall back on, leave them alone
+
+    weights = {}
+    for hap in counts:
+        if hap in real:
+            weights[hap] = {hap: 1.0}
+            continue
+        targets = [h for h in real if _compatible(hap, h)]
+        if not targets:
+            # a called base disagrees with every real haplotype, so it's a miscall rather than a
+            # gap. put it with whichever it is closest to.
+            nearest = min(_mismatches(hap, h) for h in real)
+            targets = [h for h in real if _mismatches(hap, h) == nearest]
+        mass = sum(real[h] for h in targets)
+        weights[hap] = {h: real[h] / mass for h in targets}
+    return weights
+
+
+def _compatible(observed, candidate):
+    # a position the read doesn't have could have been anything, so it rules nothing out
+    return all(
+        seen in MISSING or seen == base for seen, base in zip(observed, candidate, strict=True)
+    )
+
+
+def _mismatches(observed, candidate):
+    pairs = zip(observed, candidate, strict=True)
+    return sum(1 for seen, base in pairs if seen not in MISSING and seen != base)
 
 
 def _informative_positions(rows, n_positions, config):

@@ -13,7 +13,7 @@ def load_molecules(path):
     to a length) or a bad number are skipped.
     """
     molecules = defaultdict(list)
-    depth = defaultdict(int)
+    depth = defaultdict(float)
     with open(path) as handle:
         header = handle.readline()  # eat the header; empty file just gives ""
         if not header:
@@ -27,7 +27,9 @@ def load_molecules(path):
                 continue
             try:
                 ce = float(ce)
-                reads = int(reads)
+                # fractional after phasing shares a read with a missing SNP over the haplotypes
+                # it could have come from
+                reads = float(reads)
             except ValueError:
                 continue  # junk in the CE or reads column
             molecules[locus].append((snp, structure, ce, reads))

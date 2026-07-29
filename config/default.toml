@@ -4,6 +4,7 @@ noise = 0.10        # a peak must hold at least this share of a locus's depth
 ratio_floor = 0.10  # mixture ratio is read only off peaks above this share
 anchor = 0.02       # a concrete-SNP allele is trusted this low at an informative locus
 min_minor = 0.05    # min minor-base fraction for a SNP to be informative
+min_hap_support = 0.01  # a flank haplotype below this share of the locus isn't real, share it out
 min_maf = 0.05      # panel MAF floor for flank SNPs
 min_baseq = 0       # skip SNP bases below this Phred quality
 threads = 16        # minimap2 / samtools threads

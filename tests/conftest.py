@@ -10,6 +10,7 @@ def default_config(**overrides):
         "ratio_floor": 0.10,
         "anchor": 0.02,
         "min_minor": 0.05,
+        "min_hap_support": 0.01,
         "min_maf": 0.05,
         "min_baseq": 0,
         "threads": 16,

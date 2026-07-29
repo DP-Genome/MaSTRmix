@@ -14,6 +14,7 @@ class Config:
     ratio_floor: float  # mixture ratio is read only off peaks above this share
     anchor: float  # a concrete-SNP allele is trusted this low at an informative locus
     min_minor: float  # min minor-base fraction for a SNP to be called informative , posteriori
+    min_hap_support: float  # a flank haplotype needs this share of the locus to be treated as real
     min_maf: float  # panel MAF floor for flank SNPs , priori
     min_baseq: int  # skip SNP bases below this Phred quality
     threads: int  # minimap2 / samtools threads
