@@ -25,7 +25,11 @@ MAX_CANDIDATES = 8
 
 # a genotype whose split fits within this residual of the best is a near-tie: the contributor
 # can't be pinned to one genotype, so its call is reported "unresolved" rather than "resolved".
-TOLERANCE = 0.015
+# swept against truth on the three skewed mixtures, 120 minor calls: 0.015 gave 71 correct /
+# 6 wrong / 43 unresolved, 0.0075 gives 82 / 7 / 31. eleven more calls for one more mistake, and
+# most of it is the Y at 1:9 (11 -> 17). 0.004 gets six more again but the error rate goes from
+# 8% to 9.3%. only three samples behind this, so it means "0.015 was too loose", not a fitted value.
+TOLERANCE = 0.0075
 
 
 def deconvolve(sample, model, phi, n_males=2, n_females=0):
