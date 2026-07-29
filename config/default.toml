@@ -7,5 +7,6 @@ min_minor = 0.05    # min minor-base fraction for a SNP to be informative
 min_hap_support = 0.01  # a flank haplotype below this share of the locus isn't real, share it out
 min_maf = 0.05      # panel MAF floor for flank SNPs
 min_baseq = 0       # skip SNP bases below this Phred quality
+min_mapq = 0        # skip reads below this mapping quality when reading flank SNPs
 threads = 16        # minimap2 / samtools threads
 min_amplification = 0.20  # drop a locus that amplified below this share of its own expected level

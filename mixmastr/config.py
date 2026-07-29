@@ -17,6 +17,7 @@ class Config:
     min_hap_support: float  # a flank haplotype needs this share of the locus to be treated as real
     min_maf: float  # panel MAF floor for flank SNPs , priori
     min_baseq: int  # skip SNP bases below this Phred quality
+    min_mapq: int  # skip reads aligned below this mapping quality when reading flank SNPs
     threads: int  # minimap2 / samtools threads
     min_amplification: float  # drop a locus that amplified below this share of its own level
 

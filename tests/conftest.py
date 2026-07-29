@@ -13,6 +13,7 @@ def default_config(**overrides):
         "min_hap_support": 0.01,
         "min_maf": 0.05,
         "min_baseq": 0,
+        "min_mapq": 0,
         "threads": 16,
         "min_amplification": 0.20,
     }

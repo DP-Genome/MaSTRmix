@@ -51,9 +51,13 @@ def phasing(pattern_rows, legend_rows, config):
                 molecules[(".", klass, allele, ce)] += 1.0
         else:
             observed = ["".join(pattern[i] for i in informative) for *_rest, pattern in rows]
-            weights = _assign(Counter(observed), config)
+            counts = Counter(observed)
+            by_ce = Counter((hap, ce) for (ce, _k, _a, _p), hap in zip(rows, observed, strict=True))
+            fallback = _assign(counts, config)
+            weights = _assign_by_ce(counts, by_ce, config) or {}
             for (ce, klass, allele, _pattern), hap in zip(rows, observed, strict=True):
-                for target, share in weights[hap].items():
+                share_of = weights.get((hap, ce)) or fallback[hap]
+                for target, share in share_of.items():
                     molecules[(target, klass, allele, ce)] += share
         for (hap, klass, allele, ce), n in molecules.items():
             if n > 0:
@@ -66,32 +70,71 @@ def phasing(pattern_rows, legend_rows, config):
 MISSING = ".-"
 
 
+def _real_haplotypes(counts, config):
+    # a haplotype is real if it was called outright on at least min_hap_support of the locus
+    total = sum(counts.values())
+    concrete = {h: n for h, n in counts.items() if not set(h) & set(MISSING)}
+    return {h: n for h, n in concrete.items() if n >= config.min_hap_support * total}
+
+
+def _targets(hap, real):
+    """The real haplotypes a read could have come from."""
+    out = [h for h in real if _compatible(hap, h)]
+    if out:
+        return out
+    # a called base disagrees with every real haplotype, so it's a miscall rather than a gap.
+    # put it with whichever it is closest to.
+    nearest = min(_mismatches(hap, h) for h in real)
+    return [h for h in real if _mismatches(hap, h) == nearest]
+
+
 def _assign(counts, config):
     """observed haplotype -> {real haplotype: share of the read}.
 
-    a haplotype is real if it was called outright on at least min_hap_support of the locus.
-    anything else - a read with a gap, or the one-off string a wrong base call makes - is shared
-    over the real ones it could have come from, by how much depth they hold.
+    anything that isn't a real haplotype - a read with a gap, or the one-off string a wrong base
+    call makes - is shared over the real ones it could have come from, by how much depth they hold.
     """
-    total = sum(counts.values())
-    concrete = {h: n for h, n in counts.items() if not set(h) & set(MISSING)}
-    real = {h: n for h, n in concrete.items() if n >= config.min_hap_support * total}
+    real = _real_haplotypes(counts, config)
     if not real:
         return {h: {h: 1.0} for h in counts}  # nothing solid to fall back on, leave them alone
-
     weights = {}
     for hap in counts:
         if hap in real:
             weights[hap] = {hap: 1.0}
             continue
-        targets = [h for h in real if _compatible(hap, h)]
-        if not targets:
-            # a called base disagrees with every real haplotype, so it's a miscall rather than a
-            # gap. put it with whichever it is closest to.
-            nearest = min(_mismatches(hap, h) for h in real)
-            targets = [h for h in real if _mismatches(hap, h) == nearest]
+        targets = _targets(hap, real)
         mass = sum(real[h] for h in targets)
         weights[hap] = {h: real[h] / mass for h in targets}
+    return weights
+
+
+def _assign_by_ce(counts, by_ce, config):
+    """(observed haplotype, CE) -> {real haplotype: share of the read}.
+
+    Same idea as _assign, but a read is split by how the real haplotypes divide up AT ITS OWN
+    LENGTH rather than across the whole locus. Length is evidence: at VWA the locus splits AACT
+    90 / GTTC 10, but at CE14 - which is the minor's allele - it is 7 / 93. Splitting an
+    ambiguous CE14 read by the locus-wide figure sends it the wrong way.
+
+    Where a length has no real haplotype called outright, there is nothing to condition on and
+    the locus-wide split is used instead.
+    """
+    real = _real_haplotypes(counts, config)
+    if not real:
+        return None
+    weights = {}
+    for hap, ce in by_ce:
+        if hap in real:
+            weights[(hap, ce)] = {hap: 1.0}
+            continue
+        targets = _targets(hap, real)
+        here = {h: by_ce.get((h, ce), 0.0) for h in targets}
+        mass = sum(here.values())
+        if mass > 0:
+            weights[(hap, ce)] = {h: n / mass for h, n in here.items() if n}
+        else:
+            whole = sum(real[h] for h in targets)
+            weights[(hap, ce)] = {h: real[h] / whole for h in targets}
     return weights
 
 

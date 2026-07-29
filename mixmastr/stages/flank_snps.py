@@ -1,5 +1,12 @@
 """per-read base at each flanking SNP: pileup the whole-genome bam at every panel SNP that
-sits outside its STR repeat."""
+sits outside its STR repeat.
+
+two quality gates, and they only started being worth anything once phasing learned to treat a
+missing position as missing. before that, dropping a low-quality base just moved the read from
+one wrong haplotype to another - pysam leaves the position uncovered, patterns writes ".", and
+that used to be its own branch. now the read is shared over the haplotypes it could still be, so
+a dropped base costs nothing and removes a wrong call.
+"""
 
 import os
 
@@ -66,6 +73,10 @@ def flank_snps(genome_bam, panel_path, db_bed, config):
                 for pr in column.pileups:
                     read = pr.alignment
                     if read.is_secondary or read.is_supplementary:
+                        continue
+                    # a read that barely places here can't say anything about the haplotype. qc
+                    # already holds amelogenin to AMEL_MIN_MAPQ and this stage held nothing.
+                    if read.mapping_quality < config.min_mapq:
                         continue
                     if pr.is_del or pr.is_refskip:
                         base = "-"
