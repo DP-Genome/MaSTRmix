@@ -1,0 +1,78 @@
+"""How much the structure axis has to work with, locus by locus.
+
+Two people can only be told apart by structure at a shared length if they carry different motifs
+there. So the number worth having is: at the length most of the reads sit at, how many motifs are
+there and how much of the depth is on the top one. A locus that is 99% one motif has nothing for
+the axis to separate, and that's the sample's doing, not the code's.
+
+This reads the full motif off the contig name rather than the STRUCTURE_TYPE label classify keeps,
+since the catalogue puts a lot of different motifs under one label. The gap between the two counts
+is roughly what the pipeline is currently throwing away.
+"""
+
+import re
+from collections import Counter, defaultdict
+
+CONTIG = re.compile(r"^[^_]+_CE[0-9.]+_")
+
+
+def motif_from_contig(contig):
+    # contigs look like D12S391_CE18_[AGAT]11_[AGAC]6_AGAT, so the motif is whatever comes after
+    # the locus and CE. an unmapped read ("*") or a name that doesn't parse has no motif.
+    if not contig or contig == "*":
+        return ""
+    stripped = CONTIG.sub("", contig)
+    return "" if stripped == contig else stripped
+
+
+def axis_table(rows):
+    """One row per locus summarising what the structure axis has to work with.
+
+    rows are classify's (locus, read_id, contig, ce, structure) tuples. Returns
+    (locus, reads, modal_ce, reads_at_modal_ce, motifs_at_modal_ce, top_motif_share,
+     motifs_total, structure_types_total, top_motif) sorted by locus.
+    """
+    by_locus_ce = defaultdict(Counter)  # locus -> CE -> reads
+    motifs = defaultdict(lambda: defaultdict(Counter))  # locus -> CE -> motif -> reads
+    kinds = defaultdict(set)
+    for locus, _read_id, contig, ce, structure in rows:
+        if not ce:
+            continue  # unmapped, so no length and nothing to put on an axis
+        by_locus_ce[locus][ce] += 1
+        motifs[locus][ce][motif_from_contig(contig)] += 1
+        kinds[locus].add(structure)
+
+    table = []
+    for locus in sorted(by_locus_ce):
+        counts = by_locus_ce[locus]
+        modal_ce, at_modal = counts.most_common(1)[0]
+        here = motifs[locus][modal_ce]
+        top_motif, top_reads = here.most_common(1)[0]
+        distinct = {motif for ce_motifs in motifs[locus].values() for motif in ce_motifs}
+        table.append(
+            (
+                locus,
+                sum(counts.values()),
+                modal_ce,
+                at_modal,
+                len(here),
+                round(top_reads / at_modal, 4) if at_modal else 0.0,
+                len(distinct),
+                len(kinds[locus]),
+                top_motif,
+            )
+        )
+    return table
+
+
+AXIS_HEADER = (
+    "locus",
+    "reads",
+    "modal_ce",
+    "reads_at_modal_ce",
+    "motifs_at_modal_ce",
+    "top_motif_share",
+    "motifs_total",
+    "structure_types_total",
+    "top_motif",
+)

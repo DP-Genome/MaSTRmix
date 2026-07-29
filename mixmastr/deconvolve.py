@@ -28,15 +28,16 @@ MAX_CANDIDATES = 8
 TOLERANCE = 0.015
 
 
-def deconvolve(sample, model, phi):
+def deconvolve(sample, model, phi, n_males=2, n_females=0):
     """Return four dicts keyed by locus: the major profile, the minor profile, and a per-contributor
-    call status for each ("resolved", or "unresolved" when a near-tie means the fit can't uniquely
-    pin that contributor's genotype). Autosomal loci get two alleles, Y loci get one (a man is
-    haploid there)."""
+    call status for each ("resolved", "unresolved" when a near-tie means the fit can't uniquely pin
+    that contributor's genotype, or "not applicable" when they have no chromosome here). Autosomal
+    loci give each contributor two alleles. Y loci go by the sex makeup qc worked out, since only a
+    man has a Y to call."""
     phi = _clamp(phi)
     major, minor, major_method, minor_method = {}, {}, {}, {}
     for locus in sample.molecules:
-        call = _call_locus(sample, model, locus, phi)
+        call = _call_locus(sample, model, locus, phi, n_males, n_females)
         if call is not None:
             major[locus], minor[locus], major_method[locus], minor_method[locus] = call
     return major, minor, major_method, minor_method
@@ -47,23 +48,56 @@ def candidate_alleles(sample, model, locus):
     ((snp, structure, ce) identity, share of locus depth), biggest first. Two contributors make
     at most four real alleles, so the top few atoms are the real ones and the rest is stutter or
     noise - no depth threshold needed, the count of people is the cutoff."""
-    depth = sample.depth.get(locus, 0)
-    if depth <= 0:
+    if sample.depth.get(locus, 0) <= 0:
         return []
     atoms = model.resolve(sample.molecules[locus], locus)
-    ordered = sorted(atoms.items(), key=lambda kv: -kv[1])[:MAX_CANDIDATES]
-    return [(identity, reads / depth) for identity, reads in ordered]
+    # divide by what the peel actually accounted for, not the raw depth. they're the same now
+    # that the peel keeps all its reads, but the fit predicts shares adding to 1, so if the
+    # denominator is ever the bigger number every locus starts out with error in it.
+    modelled = sum(atoms.values())
+    if modelled <= 0:
+        return []
+    ordered = sorted(atoms.items(), key=lambda kv: (-kv[1], kv[0]))[:MAX_CANDIDATES]
+    return [(identity, reads / modelled) for identity, reads in ordered]
 
 
-def minor_possibilities(sample, model, phi, major):
+def minor_possibilities(sample, model, phi, major, n_males=2, n_females=0):
     """For loci where more than one minor genotype fits about as well, list the plausible minor
     genotypes with a short reason. Loci with a single clearly-best minor are left out."""
     phi = _clamp(phi)
     result = {}
     for locus in major:
-        options = _minor_alternatives(sample, model, locus, phi, major[locus])
-        if options:
-            result[locus] = options
+        alternatives = _minor_alternatives(
+            sample, model, locus, phi, major[locus], n_males, n_females
+        )
+        if alternatives:
+            result[locus] = alternatives
+    return result
+
+
+def possibilities(sample, model, phi, major, n_males=2, n_females=0):
+    """Both contributors' near-ties, keyed by locus, as (contributor, genotype, reason) rows.
+
+    An unresolved contributor gets "." in the profile instead of one of several equally good
+    genotypes, so the ones it was choosing between are kept here rather than lost."""
+    phi = _clamp(phi)
+    result = {}
+    for locus in major:
+        candidates = candidate_alleles(sample, model, locus)
+        ploidies = _ploidy_options(locus, n_males, n_females)
+        if not candidates or not ploidies:
+            continue
+        rows = []
+        for genotype in _plausible(candidates, ploidies, phi, "major"):
+            rows.append(("major", genotype, _zygosity(genotype)))
+        for genotype in _plausible(candidates, ploidies, phi, "minor"):
+            rows.append(("minor", genotype, _reason(genotype, major[locus])))
+        # a contributor with one clear genotype has nothing to choose between, so only keep the
+        # loci where at least one of the two was actually a near-tie
+        if sum(1 for who, _g, _r in rows if who == "major") > 1 or (
+            sum(1 for who, _g, _r in rows if who == "minor") > 1
+        ):
+            result[locus] = rows
     return result
 
 
@@ -75,59 +109,93 @@ def _clamp(phi):
     return min(max(phi, 0.01), 0.99)
 
 
-def _call_locus(sample, model, locus, phi):
+def _ploidy_options(locus, n_males, n_females):
+    """The (major copies, minor copies) assignments worth fitting at this locus.
+
+    On an autosome both people are diploid. On a Y it depends who is in the mixture: two men carry
+    one Y each, but with a man and a woman only one of them has a Y and every read here is his. qc
+    doesn't say whether that man is the major or the minor, so I offer both and let the fit pick.
+    """
+    if not loci.is_y(locus):
+        return [(2, 2)]
+    if n_males >= 2:
+        return [(1, 1)]
+    if n_males == 1:
+        return [(1, 0), (0, 1)]
+    return []
+
+
+def _call_locus(sample, model, locus, phi, n_males, n_females):
     candidates = candidate_alleles(sample, model, locus)
-    if not candidates:
+    ploidies = _ploidy_options(locus, n_males, n_females)
+    if not candidates or not ploidies:
         return None
-    ploidy = 1 if loci.is_y(locus) else 2
-    major_slots, minor_slots = _best_split(candidates, ploidy, phi)
+    _best, major_slots, minor_slots = _best_split(candidates, ploidies, phi)
     # a genotype is the CE lengths of its chromosome copies (CE is the third field of the identity)
     major_geno = sorted(candidates[k][0][2] for k in major_slots)
     minor_geno = sorted(candidates[k][0][2] for k in minor_slots)
-    # each contributor is "resolved" only when its best genotype is the unique one within tolerance;
+    # a contributor is "resolved" only when its best genotype is the unique one within tolerance;
     # a near-tie (another genotype fits about as well) leaves that contributor "unresolved"
-    major_method = _status(candidates, ploidy, phi, "major")
-    minor_method = _status(candidates, ploidy, phi, "minor")
+    major_method = _status(_plausible(candidates, ploidies, phi, "major"))
+    minor_method = _status(_plausible(candidates, ploidies, phi, "minor"))
     return major_geno, minor_geno, major_method, minor_method
 
 
-def _status(candidates, ploidy, phi, which):
-    return "unresolved" if len(_plausible(candidates, ploidy, phi, which)) > 1 else "resolved"
+def _status(plausible):
+    if plausible == [()]:
+        # nothing but the empty genotype fits, i.e. a woman at a Y locus. that isn't the same as
+        # not being able to tell, so it gets its own label
+        return "not applicable"
+    return "unresolved" if len(plausible) > 1 else "resolved"
 
 
-def _plausible(candidates, ploidy, phi, which):
+def _plausible(candidates, ploidies, phi, which):
     # the genotypes for the `which` ("major" / "minor") contributor whose split residual is within
     # TOLERANCE of the best - more than one means the fit can't uniquely pin that contributor
     scored = []
-    for major_slots, minor_slots, residual in _score_splits(candidates, ploidy, phi):
+    for _ploidy, major_slots, minor_slots, residual in _all_splits(candidates, ploidies, phi):
         slots = major_slots if which == "major" else minor_slots
         scored.append((residual, tuple(sorted(candidates[k][0][2] for k in slots))))
+    if not scored:
+        return []
     best = min(residual for residual, _geno in scored)
     return sorted({geno for residual, geno in scored if residual <= best + TOLERANCE})
 
 
-def _best_split(candidates, ploidy, phi):
-    # give the major `ploidy` chromosome copies and the minor `ploidy`, spread over the candidate
-    # atoms, and keep the split whose predicted depth per atom best matches what we saw. each
-    # major copy adds phi/ploidy of the locus depth, each minor copy (1 - phi)/ploidy.
+def _best_split(candidates, ploidies, phi):
+    # the split whose predicted depth per atom best matches what we saw, over every ploidy
+    # assignment on offer. an exact tie goes to whichever came out of the loop first, but the
+    # caller calls that "unresolved" anyway so the arbitrary winner never gets written down.
     best = None
-    for major_slots, minor_slots, residual in _score_splits(candidates, ploidy, phi):
+    for ploidy, major_slots, minor_slots, residual in _all_splits(candidates, ploidies, phi):
         if best is None or residual < best[0]:
-            best = (residual, major_slots, minor_slots)
-    return best[1], best[2]
+            best = (residual, major_slots, minor_slots, ploidy)
+    return best[0], best[1], best[2]
+
+
+def _all_splits(candidates, ploidies, phi):
+    for ploidy in ploidies:
+        yield from ((ploidy, *split) for split in _score_splits(candidates, ploidy, phi))
 
 
 def _score_splits(candidates, ploidy, phi):
-    # every way to hand `ploidy` major copies and `ploidy` minor copies to the candidate atoms,
-    # each with its sum-of-squares fit against the observed shares. combinations_with_replacement
-    # lets either person put both copies on one atom (homozygous) or on two (heterozygous), so all
-    # major/minor het/hom combinations are already in the search - the dosage equation covers them.
-    major_copy = phi / ploidy
-    minor_copy = (1 - phi) / ploidy
+    # every way to hand the major its chromosome copies and the minor its own, each with its
+    # sum-of-squares fit against the observed shares. combinations_with_replacement lets either
+    # person put both copies on one atom (homozygous) or on two (heterozygous), so all het/hom
+    # combinations are already in the search - the dosage equation covers them.
+    major_ploidy, minor_ploidy = ploidy
+    # what one copy is worth as a share of this locus's depth. the major holds phi of the sample's
+    # DNA and the minor 1 - phi, but the reads here are shared out by how many copies each of them
+    # actually has at this locus, so a lone man's single Y accounts for all of it, not phi of it.
+    denominator = phi * major_ploidy + (1 - phi) * minor_ploidy
+    if denominator <= 0:
+        return
+    major_copy = phi / denominator
+    minor_copy = (1 - phi) / denominator
     n = len(candidates)
     index = range(n)
-    for major_slots in combinations_with_replacement(index, ploidy):
-        for minor_slots in combinations_with_replacement(index, ploidy):
+    for major_slots in combinations_with_replacement(index, major_ploidy):
+        for minor_slots in combinations_with_replacement(index, minor_ploidy):
             predicted = [0.0] * n
             for k in major_slots:
                 predicted[k] += major_copy
@@ -137,15 +205,25 @@ def _score_splits(candidates, ploidy, phi):
             yield major_slots, minor_slots, residual
 
 
-def _minor_alternatives(sample, model, locus, phi, major_alleles):
+def _minor_alternatives(sample, model, locus, phi, major_alleles, n_males=2, n_females=0):
     candidates = candidate_alleles(sample, model, locus)
-    if not candidates:
+    ploidies = _ploidy_options(locus, n_males, n_females)
+    if not candidates or not ploidies:
         return None
-    ploidy = 1 if loci.is_y(locus) else 2
-    plausible = _plausible(candidates, ploidy, phi, "minor")
+    plausible = _plausible(candidates, ploidies, phi, "minor")
     if len(plausible) <= 1:
         return None  # one clear minor, nothing to flag
     return [(geno, _reason(geno, major_alleles)) for geno in plausible]
+
+
+def _zygosity(genotype):
+    # the major has no "other contributor" to be described against, so its alternatives are
+    # labelled by shape alone
+    if not genotype:
+        return "no chromosome at this locus"
+    if len(genotype) == 1:
+        return "haploid"
+    return "homozygous" if genotype[0] == genotype[1] else "heterozygous"
 
 
 def _reason(genotype, major_alleles):
@@ -153,6 +231,8 @@ def _reason(genotype, major_alleles):
     # major - an allele "under major" coincides with a major allele, so it hides inside that peak
     # and only half its dose shows. that overlap is exactly what makes the minor hard to pin.
     alleles = list(genotype)
+    if not alleles:  # a woman has no Y, so "no allele" is itself one of the things that fits
+        return "no chromosome at this locus"
     if len(alleles) == 1:  # Y is haploid - a man carries one Y allele
         return "matches major Y" if alleles[0] in major_alleles else "other Y allele"
     a, b = alleles

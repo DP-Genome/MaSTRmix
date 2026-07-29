@@ -5,11 +5,17 @@ Run it like:  python -m mixmastr.run C1_P3 --mixtures ../MixMight/assets/mixture
 """
 
 import argparse
+import hashlib
+import json
+import subprocess
 import sys
+from dataclasses import asdict
 from pathlib import Path
 
+from mixmastr import __version__
+from mixmastr.axes import AXIS_HEADER, axis_table
 from mixmastr.config import Config
-from mixmastr.deconvolve import deconvolve, minor_possibilities
+from mixmastr.deconvolve import deconvolve, possibilities
 from mixmastr.io import Sample
 from mixmastr.qc import AmplificationBaseline, qc_from_bam
 from mixmastr.stages.classify import classify
@@ -22,15 +28,28 @@ from mixmastr.stutter import StutterModel
 MOLECULE_HEADER = ("locus", "snp_haplotype", "structure", "CE", "n_reads")
 INFORMATIVE_HEADER = ("locus", "index", "pos", "rsid", "ref", "alt")
 
+# what main() returns to the shell. a run that produced no profiles must not look like one that
+# did, or a batch harness reads failure as success
+EXIT_OK = 0
+EXIT_BAD_INPUT = 1
+EXIT_NO_DATA = 2
+EXIT_SINGLE_SOURCE = 3
+EXIT_UNSUPPORTED = 4
+
 
 def run_pipeline(mix, mixture_dir, assets, config):
-    """Chain the five stages for one mixture and hand back (molecule_rows, informative_rows)."""
+    """Chain the five stages for one mixture and hand back (molecule_rows, informative_rows,
+    locus_status, axis_rows)."""
     panel = f"{assets}/panels/final_panel_hg38.tsv"
-    classify_rows = classify(f"{mixture_dir}/iso", f"{assets}/database/loci", mix, config)
+    classify_rows, status = classify(f"{mixture_dir}/iso", f"{assets}/database/loci", mix, config)
+    # measure the structure axis while the full contig names are still here - classify collapses
+    # them to a coarse label on the way out, so this is the last point the motif exists
+    axis_rows = axis_table(classify_rows)
     snp_rows = flank_snps(f"{mixture_dir}/genome.bam", panel, f"{assets}/database/DB.bed", config)
     join_rows = join(classify_rows, snp_rows)
     pattern_rows, legend_rows = patterns(join_rows, panel)
-    return phasing(pattern_rows, legend_rows, config)
+    molecule_rows, informative_rows = phasing(pattern_rows, legend_rows, config)
+    return molecule_rows, informative_rows, status, axis_rows
 
 
 def write_tsv(path, header, rows):
@@ -52,8 +71,13 @@ def write_peeled(path, sample, model):
 
 
 def write_profile(path, profile, method=None):
-    # one line per locus. if I have the call status (resolved / unresolved) I add it as a column
-    # so it's obvious later which loci the fit could pin for this contributor and which it couldn't.
+    """One line per locus, with the call status as a fourth column.
+
+    An unresolved locus gets "." for its alleles. the fit does pick a best split there, but only
+    by breaking a tie on loop order, and writing that number in the allele column makes a guess
+    look like a call to anything that doesn't read the status. what it was choosing between goes
+    to possibilities.tsv instead.
+    """
     with open(path, "w") as out:
         header = "locus\tallele1\tallele2"
         if method is not None:
@@ -61,21 +85,89 @@ def write_profile(path, profile, method=None):
         out.write(header + "\n")
         for locus in sorted(profile):
             alleles = profile[locus]
-            if len(alleles) == 1:
-                alleles = alleles * 2  # homozygous, write the allele twice
-            line = f"{locus}\t{alleles[0]:g}\t{alleles[1]:g}"
+            state = method.get(locus, "resolved") if method is not None else "resolved"
+            if state != "resolved" or not alleles:
+                shown = (".", ".")
+            else:
+                if len(alleles) == 1:
+                    alleles = alleles * 2  # homozygous, write the allele twice
+                shown = (f"{alleles[0]:g}", f"{alleles[1]:g}")
+            line = f"{locus}\t{shown[0]}\t{shown[1]}"
             if method is not None:
-                line += f"\t{method.get(locus, 'resolved')}"
+                line += f"\t{state}"
             out.write(line + "\n")
 
 
-def write_possibilities(path, possibilities):
+def write_possibilities(path, rows_by_locus):
     with open(path, "w") as out:
-        out.write("locus\tallele1\tallele2\treason\n")
-        for locus in sorted(possibilities):
-            for genotype, reason in possibilities[locus]:
-                pair = genotype if len(genotype) == 2 else genotype * 2
-                out.write(f"{locus}\t{pair[0]:g}\t{pair[1]:g}\t{reason}\n")
+        out.write("locus\tcontributor\tallele1\tallele2\treason\n")
+        for locus in sorted(rows_by_locus):
+            for contributor, genotype, reason in rows_by_locus[locus]:
+                if not genotype:
+                    pair = (".", ".")
+                else:
+                    values = genotype if len(genotype) == 2 else genotype * 2
+                    pair = (f"{values[0]:g}", f"{values[1]:g}")
+                out.write(f"{locus}\t{contributor}\t{pair[0]}\t{pair[1]}\t{reason}\n")
+
+
+def write_locus_status(path, status):
+    # every locus I looked at and what happened to it. a dropped locus (aligner failed, amplification
+    # dropout, no stutter row) just doesn't show up in the profile, and without this there's no way
+    # to tell that apart from a locus that was never in the panel to begin with.
+    with open(path, "w") as out:
+        out.write("locus\tstatus\tdetail\n")
+        for locus, state, detail in sorted(status):
+            out.write(f"{locus}\t{state}\t{detail}\n")
+
+
+def _sha256(path):
+    try:
+        return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    except OSError:
+        return None
+
+
+def _tool_version(command):
+    try:
+        done = subprocess.run(command, capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return (
+        (done.stdout or done.stderr).strip().splitlines()[0] if done.stdout or done.stderr else None
+    )
+
+
+def write_manifest(path, args, config, qc_result, inputs, counts):
+    # what it would take to reproduce this run, written next to the outputs: the config, hashes of
+    # the tables, the tool versions and the qc numbers. none of that was recorded anywhere before,
+    # so a profile on its own couldn't be traced back to what produced it.
+    manifest = {
+        "mixmastr_version": __version__,
+        "mixture": args.mixture,
+        "inputs": {name: {"path": str(p), "sha256": _sha256(p)} for name, p in inputs.items()},
+        "config": asdict(config),
+        "tools": {
+            "python": sys.version.split()[0],
+            "samtools": _tool_version(["samtools", "--version"]),
+            "minimap2": _tool_version(["minimap2", "--version"]),
+        },
+        "qc": {
+            "n_contributors": qc_result.n_contributors,
+            "n_males": qc_result.n_males,
+            "n_females": qc_result.n_females,
+            "phi": qc_result.phi,
+            "phi_ci": list(qc_result.ci),
+            "ratio_source": qc_result.ratio_source,
+            "y_ratio": qc_result.y_ratio,
+            "informative_ratio": qc_result.informative_ratio,
+            "depth_ratio": qc_result.depth_ratio,
+        },
+        "counts": counts,
+    }
+    with open(path, "w") as out:
+        json.dump(manifest, out, indent=2, sort_keys=True)
+        out.write("\n")
 
 
 def check_inputs(mixture_dir, assets, config_path, stutter_path, amplification_path):
@@ -98,6 +190,27 @@ def check_inputs(mixture_dir, assets, config_path, stutter_path, amplification_p
     return problems
 
 
+def drop_uncalibrated(sample, model, status, allow):
+    """Drop loci with no stutter calibration, unless the caller asks to keep them.
+
+    With no row the peel does nothing, so the stutter peaks reach the fit still looking like
+    alleles: at a homozygote that comes out as a heterozygous minor made of the major's n-1. I'd
+    rather give no call there than a wrong one.
+    """
+    uncalibrated = sorted(locus for locus in sample.molecules if not model.is_calibrated(locus))
+    for locus in uncalibrated:
+        if allow:
+            status.append(
+                (locus, "uncalibrated_kept", "no stutter row; called anyway (--allow-uncalibrated)")
+            )
+            continue
+        status.append((locus, "uncalibrated", "no row in the stutter table, cannot peel"))
+        sample.molecules.pop(locus, None)
+        sample.depth.pop(locus, None)
+        sample.informative.discard(locus)
+    return uncalibrated
+
+
 def main():
     parser = argparse.ArgumentParser(
         prog="mixmastr", description="STR mixture pipeline for one sample"
@@ -113,6 +226,11 @@ def main():
     parser.add_argument("--config", default="config/default.toml")
     parser.add_argument("--stutter", default="config/stutter_ratios.tsv")
     parser.add_argument("--amplification", default="config/locus_amplification.tsv")
+    parser.add_argument(
+        "--allow-uncalibrated",
+        action="store_true",
+        help="call loci that have no stutter calibration (their stutter will look like alleles)",
+    )
     args = parser.parse_args()
 
     mixture_dir = f"{args.mixtures}/{args.mixture}"
@@ -123,49 +241,95 @@ def main():
         print("cannot start, some inputs are missing:", file=sys.stderr)
         for message in problems:
             print(f"  - {message}", file=sys.stderr)
-        sys.exit(1)
+        return EXIT_BAD_INPUT
 
     try:
         config = Config.from_toml(args.config)
     except (ValueError, KeyError) as error:
         print(f"bad config file {args.config}: {error}", file=sys.stderr)
-        sys.exit(1)
+        return EXIT_BAD_INPUT
 
-    molecule_rows, informative_rows = run_pipeline(args.mixture, mixture_dir, args.assets, config)
+    try:
+        molecule_rows, informative_rows, status, axis_rows = run_pipeline(
+            args.mixture, mixture_dir, args.assets, config
+        )
+    except RuntimeError as error:
+        print(f"pipeline failed: {error}", file=sys.stderr)
+        return EXIT_NO_DATA
 
     out_dir = Path(args.out) / args.mixture
     out_dir.mkdir(parents=True, exist_ok=True)
     write_tsv(out_dir / "molecules.tsv", MOLECULE_HEADER, molecule_rows)
     write_tsv(out_dir / "informative_snps.tsv", INFORMATIVE_HEADER, informative_rows)
+    write_tsv(out_dir / "axis_report.tsv", AXIS_HEADER, axis_rows)
     n_loci = len({r[0] for r in molecule_rows})
     print(f"{len(molecule_rows)} molecules over {n_loci} loci -> {out_dir}/molecules.tsv")
 
     sample = Sample.from_dir(out_dir, args.mixture)
     model = StutterModel.from_tsv(args.stutter)
+    baseline = AmplificationBaseline.from_tsv(args.amplification)
+
+    # a locus we expect to see but have no stutter row for is a gap in the calibration, not a
+    # property of this sample - say so once at the top rather than per run
+    gaps = sorted(set(baseline.shares) - set(model.ratios))
+    if gaps:
+        print(
+            f"warning: {len(gaps)} loci have an amplification baseline but no stutter "
+            f"calibration: {gaps}",
+            file=sys.stderr,
+        )
 
     # amplification QC: drop any locus that came in far below its own calibrated level, so a
     # failed amplification can't turn into a fake profile downstream
-    baseline = AmplificationBaseline.from_tsv(args.amplification)
     dropped = baseline.dropouts(sample, config.min_amplification)
     if dropped:
         print(f"{len(dropped)} loci removed as amplification dropouts: {sorted(dropped)}")
-        for locus in dropped:
+        for locus in sorted(dropped):
+            share = sample.depth.get(locus, 0) / max(sum(sample.depth.values()), 1)
+            status.append(
+                (
+                    locus,
+                    "amplification_dropout",
+                    f"share {share:.5f} vs expected {baseline.shares.get(locus, float('nan')):.5f}",
+                )
+            )
             sample.molecules.pop(locus, None)
             sample.depth.pop(locus, None)
             sample.informative.discard(locus)
+
+    uncalibrated = drop_uncalibrated(sample, model, status, args.allow_uncalibrated)
+    if uncalibrated and not args.allow_uncalibrated:
+        print(f"{len(uncalibrated)} loci not called, no stutter calibration: {uncalibrated}")
 
     write_peeled(out_dir / "peeled.tsv", sample, model)
     print(f"peeled molecules -> {out_dir}/peeled.tsv")
 
     result = qc_from_bam(sample, model, config, f"{mixture_dir}/genome.bam")
+    counts = {
+        "molecules": len(molecule_rows),
+        "loci_with_molecules": n_loci,
+        "loci_called": 0,
+        "amplification_dropouts": len(dropped),
+        "uncalibrated": len(uncalibrated),
+    }
+    inputs = {
+        "config": args.config,
+        "stutter": args.stutter,
+        "amplification": args.amplification,
+        "genome_bam": f"{mixture_dir}/genome.bam",
+    }
+
     print(
         f"\ncontributors {result.n_contributors}  ({result.n_males} male, {result.n_females} female)"
     )
     if result.phi is None:
         # qc could not settle on a ratio (single source, too many people, etc.) so there is
-        # nothing to deconvolve. report what qc found and stop here.
+        # nothing to deconvolve. report what qc found and stop here - with an exit code that
+        # says which of the two it was.
         print(f"mixture ratio  {result.ratio_source}")
-        return
+        write_locus_status(out_dir / "locus_status.tsv", status)
+        write_manifest(out_dir / "run_manifest.json", args, config, result, inputs, counts)
+        return EXIT_SINGLE_SOURCE if result.n_contributors == 1 else EXIT_UNSUPPORTED
     print(
         f"mixture ratio  major {result.phi:.2f} : minor {1 - result.phi:.2f}  [{result.ratio_source}]"
     )
@@ -173,19 +337,30 @@ def main():
         f"  y={result.y_ratio}  informative={result.informative_ratio}  depth={result.depth_ratio}"
     )
 
-    major, minor, major_method, minor_method = deconvolve(sample, model, result.phi)
-    possibilities = minor_possibilities(sample, model, result.phi, major)
+    major, minor, major_method, minor_method = deconvolve(
+        sample, model, result.phi, result.n_males, result.n_females
+    )
+    alternatives = possibilities(sample, model, result.phi, major, result.n_males, result.n_females)
 
     write_profile(out_dir / "major_profile.tsv", major, major_method)
     write_profile(out_dir / "minor_profile.tsv", minor, minor_method)
-    write_possibilities(out_dir / "minor_possibilities.tsv", possibilities)
+    write_possibilities(out_dir / "possibilities.tsv", alternatives)
+    for locus in major:
+        status.append(
+            (locus, "called", f"major {major_method[locus]}, minor {minor_method[locus]}")
+        )
+    counts["loci_called"] = len(major)
+    write_locus_status(out_dir / "locus_status.tsv", status)
+    write_manifest(out_dir / "run_manifest.json", args, config, result, inputs, counts)
 
     unresolved_major = sum(1 for m in major_method.values() if m == "unresolved")
     unresolved_minor = sum(1 for m in minor_method.values() if m == "unresolved")
     print(f"\nprofiles -> {out_dir}/major_profile.tsv, minor_profile.tsv")
     print(f"unresolved calls: {unresolved_major} major, {unresolved_minor} minor")
-    print(f"{len(possibilities)} loci with minor alternatives -> minor_possibilities.tsv")
+    print(f"{len(alternatives)} loci with alternatives -> possibilities.tsv")
+    print("per-locus status -> locus_status.tsv, provenance -> run_manifest.json")
+    return EXIT_OK
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

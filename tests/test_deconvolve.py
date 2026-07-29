@@ -1,3 +1,5 @@
+import pytest
+
 from mixmastr.deconvolve import _reason, candidate_alleles, deconvolve, minor_possibilities
 from mixmastr.io import Sample
 from mixmastr.stutter import LocusStutter, StutterModel
@@ -73,6 +75,36 @@ def test_minor_possibilities_lists_a_tie():
     reasons = dict(options.get("AUT0", []))
     assert reasons.get((13.0, 13.0)) == "homozygous minor"
     assert reasons.get((13.0, 15.0)) == "heterozygous, one allele under major"  # 15 is the major's
+
+
+def test_candidate_shares_sum_to_one():
+    # the fit compares these against predicted shares adding to 1, so anything less is error
+    # before the fit even starts, and it'd be a different amount at every locus
+    sample, model = build(
+        {"AUT0": [(".", "S", 15, 1000), (".", "S", 14, 250), (".", "S", 20, 300)]}
+    )
+    shares = [share for _identity, share in candidate_alleles(sample, model, "AUT0")]
+    assert sum(shares) == pytest.approx(1.0)
+
+
+def test_y_locus_gives_no_allele_to_a_female_contributor():
+    # a woman has no Y. this used to hand both contributors a copy of the man's haplotype, so
+    # minor_profile.tsv had her down as a homozygous Y carrier.
+    sample, model = build({"DYS391": [(".", "S", 11, 1000)]})
+
+    two_men = deconvolve(sample, model, 0.75, n_males=2, n_females=0)
+    assert two_men[0]["DYS391"] == [11.0] and two_men[1]["DYS391"] == [11.0]
+    assert two_men[2]["DYS391"] == "resolved" and two_men[3]["DYS391"] == "resolved"
+
+    # one man and one woman: only one of them has the Y and one locus can't say which, so
+    # neither comes out resolved instead of both being given the allele
+    mixed = deconvolve(sample, model, 0.75, n_males=1, n_females=1)
+    assert mixed[2]["DYS391"] == "unresolved"
+    assert mixed[3]["DYS391"] == "unresolved"
+
+    # no man at all means there is nothing to call here
+    no_men = deconvolve(sample, model, 0.75, n_males=0, n_females=2)
+    assert "DYS391" not in no_men[0]
 
 
 def test_reason_labels():

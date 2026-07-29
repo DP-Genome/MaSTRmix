@@ -30,6 +30,12 @@ class StutterModel:
     def __contains__(self, locus):
         return locus in self.ratios
 
+    def is_calibrated(self, locus):
+        # with no row _peel can't do anything, so the stutter peaks stay in and the fit reads them
+        # as alleles - at a homozygote that comes out as a minor made of the major's n-1. run.py
+        # checks this and skips the locus.
+        return locus in self.ratios
+
     def __getitem__(self, locus):
         return self.ratios[locus]
 
@@ -88,6 +94,11 @@ class StutterModel:
         itself a real allele, and peeling it there keeps a heterozygote balanced. A stutter peak is never a parent, so a peak two
         steps from a real allele is only touched if the peak between them is itself a real allele
         (that is the n-2 leak the old tallest-first loop had).
+
+        Nothing gets thrown away either: a peak that isn't a real allele gives all its reads back
+        to the allele it came from, so the branch comes out with the same total it went in with.
+        The fit downstream predicts shares that add up to 1, so reads dropped here would just turn
+        into error it can't account for.
         """
         stutter = self.ratios.get(locus)
         if stutter is None:
@@ -110,17 +121,43 @@ class StutterModel:
             if height > explained:
                 real.add(ce)
 
-        # pass 2: each real allele reclaims the stutter it threw onto both neighbours. stutter
-        # lands on a neighbour whether or not that neighbour is itself a real allele, so I peel
-        # it there too - co-alleles included, which is what keeps a heterozygote balanced. only
-        # real alleles get a turn, so a stutter peak never seeds stutter of its own (no n-2 leak).
+        # pass 2a: each real allele reclaims the stutter it threw onto a real co-allele. stutter
+        # lands on a neighbour whether or not that neighbour is a real allele too, and peeling it
+        # there is what keeps a heterozygote balanced. only real alleles get a turn, so a stutter
+        # peak never seeds stutter of its own (no n-2 leak).
         counts = dict(histogram)
-        for allele in sorted(real, key=lambda ce: histogram[ce], reverse=True):
+        for allele in sorted(real, key=lambda ce: (histogram[ce], ce), reverse=True):
             height = histogram[allele]
             for step, ratio in ((-1.0, stutter.sr_minus), (1.0, stutter.sr_plus)):
                 neighbour = round(allele + step, 1)
-                if neighbour in counts:
+                if neighbour in real and neighbour in counts:
                     moved = min(ratio * height, counts[neighbour])  # clamp so we can't go negative
                     counts[neighbour] -= moved
                     counts[allele] += moved
+
+        # pass 2b: whatever is left on a peak that isn't a real allele is stutter, so give the
+        # whole thing back, split by how much each neighbour was expected to throw. pass 1 only
+        # rejects a peak when a taller real neighbour explains it, so there's always somewhere
+        # to put it.
+        for ce in sorted(counts):
+            if ce in real:
+                continue
+            residue = counts[ce]
+            # a real allele one step below throws its n+1 stutter up onto ce, one step above
+            # throws its n-1 stutter down onto it
+            claims = {}
+            for step, ratio in ((1.0, stutter.sr_minus), (-1.0, stutter.sr_plus)):
+                parent = round(ce + step, 1)
+                if parent in real:
+                    claims[parent] = ratio * histogram[parent]
+            if not claims:
+                real.add(ce)  # nothing to hand it to, so keep it rather than lose the reads
+                continue
+            total = sum(claims.values())
+            if total <= 0:
+                claims = {parent: 1.0 for parent in claims}  # both ratios zero, just split evenly
+                total = float(len(claims))
+            for parent, weight in claims.items():
+                counts[parent] += residue * weight / total
+            counts[ce] = 0.0
         return {ce: counts[ce] for ce in real}

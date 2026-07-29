@@ -12,6 +12,8 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
+import threading
 
 from mixmastr import loci
 
@@ -31,65 +33,120 @@ def load_structure_types(loci_dir):
     return structures
 
 
-def _stderr_text(stream):
-    # subprocess stderr can come back as bytes or str depending on text mode; normalise it
-    if stream is None:
+def _stderr_text(handle):
+    # stderr goes to a temp file rather than a pipe: minimap2 is chatty, and a pipe nobody drains
+    # while the SAM is still streaming out of stdout will fill up and deadlock the run
+    if handle is None:
         return ""
-    data = stream.read()
+    handle.seek(0)
+    data = handle.read()
     if isinstance(data, bytes):
         data = data.decode(errors="replace")
-    return data.strip()
+    return data.strip()[-2000:]
 
 
-def _remap(bam, ref, threads):
-    # samtools fastq <bam> | minimap2 -ax map-ont <ref> -, as two piped processes (no shell).
-    # I keep stderr this time so that if a tool falls over I can show why instead of losing
-    # the reads quietly.
-    try:
-        fastq = subprocess.Popen(
-            ["samtools", "fastq", bam],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-        )
-        align = subprocess.Popen(
-            ["minimap2", "-ax", "map-ont", "-t", str(threads), ref, "-"],
-            stdin=fastq.stdout,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-        )
-    except FileNotFoundError as missing:
-        raise RuntimeError(f"could not start the aligner ({missing}); is it on PATH?") from missing
+def _feed_unique(source, sink, stats):
+    """Pump samtools' fastq into minimap2, dropping a read the second time it turns up.
 
-    fastq.stdout.close()  # hand the pipe to minimap2 so samtools sees SIGPIPE if minimap2 dies
-    yield from align.stdout
-    align.wait()
-    fastq.wait()
-
-    # only now, once the reads are all out, check that nothing failed on the way
-    if align.returncode != 0:
-        raise RuntimeError(
-            f"minimap2 failed on {ref} (exit {align.returncode}): {_stderr_text(align.stderr)}"
-        )
-    if fastq.returncode not in (0, None):
-        raise RuntimeError(
-            f"samtools fastq failed on {bam} (exit {fastq.returncode}): {_stderr_text(fastq.stderr)}"
-        )
-
-
-def _classify_locus(locus, bam, ref, threads, structures):
+    The iso bams carry every read twice. I used to throw the copy away after minimap2 had already
+    aligned it, which is half the alignment done for nothing. Doing it here is safer too - if the
+    two records ever disagreed, minimap2's output order decided which structure the read got.
+    """
     seen = set()
-    for line in _remap(bam, ref, threads):
-        if line[0] == "@":
+    try:
+        while True:
+            header = source.readline()
+            if not header:
+                break
+            record = [header] + [source.readline() for _ in range(3)]
+            if not all(record):
+                stats["truncated"] += 1
+                break  # a half-written final record, don't feed the aligner a broken one
+            name = header[1:].split(maxsplit=1)[0] if len(header) > 1 else ""
+            if name in seen:
+                stats["duplicate"] += 1
+                continue
+            seen.add(name)
+            stats["unique"] += 1
+            sink.write("".join(record))
+    except (BrokenPipeError, ValueError):
+        pass  # the aligner died; the returncode check downstream reports why
+    finally:
+        try:
+            sink.close()
+        except (BrokenPipeError, OSError):
+            pass
+
+
+def _remap(bam, ref, threads, stats):
+    # samtools fastq <bam> | dedup | minimap2 -ax map-ont <ref> -, as two processes with a python
+    # filter in between (no shell). stderr is captured to temp files so a tool that falls over can
+    # say why instead of losing the reads quietly - and so neither can block on a full pipe.
+    fastq = align = None
+    err_fastq, err_align = tempfile.TemporaryFile(), tempfile.TemporaryFile()
+    try:
+        try:
+            fastq = subprocess.Popen(
+                ["samtools", "fastq", bam], stdout=subprocess.PIPE, stderr=err_fastq, text=True
+            )
+            align = subprocess.Popen(
+                ["minimap2", "-ax", "map-ont", "-t", str(threads), ref, "-"],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=err_align,
+                text=True,
+            )
+        except FileNotFoundError as missing:
+            raise RuntimeError(
+                f"could not start the aligner ({missing}); is it on PATH?"
+            ) from missing
+
+        feeder = threading.Thread(
+            target=_feed_unique, args=(fastq.stdout, align.stdin, stats), daemon=True
+        )
+        feeder.start()
+        yield from align.stdout
+        feeder.join()
+        align.wait()
+        fastq.wait()
+
+        # only now, once the reads are all out, check that nothing failed on the way
+        if align.returncode != 0:
+            raise RuntimeError(
+                f"minimap2 failed on {ref} (exit {align.returncode}): {_stderr_text(err_align)}"
+            )
+        if fastq.returncode not in (0, None):
+            raise RuntimeError(
+                f"samtools fastq failed on {bam} (exit {fastq.returncode}): "
+                f"{_stderr_text(err_fastq)}"
+            )
+        if stats["truncated"]:
+            raise RuntimeError(f"samtools fastq output ended mid-record on {bam}")
+    finally:
+        # if we leave early (an exception, or the caller stops consuming) don't strand the
+        # processes holding a pipe open
+        for process in (align, fastq):
+            if process is not None and process.poll() is None:
+                process.kill()
+                process.wait()
+        err_fastq.close()
+        err_align.close()
+
+
+def _classify_locus(locus, bam, ref, threads, structures, stats):
+    for line in _remap(bam, ref, threads, stats):
+        if not line or line[0] == "@":
             continue
-        parts = line.split("\t")
-        flag = int(parts[1])
+        parts = line.rstrip("\n").split("\t")
+        if len(parts) < 3:
+            raise RuntimeError(f"truncated SAM record from minimap2 on {ref}: {line[:80]!r}")
+        try:
+            flag = int(parts[1])
+        except ValueError as bad:
+            raise RuntimeError(f"unreadable SAM flag from minimap2 on {ref}: {bad}") from bad
         if flag & 0x100 or flag & 0x800:  # secondary / supplementary alignment
             continue
         read_id = parts[0]
-        if read_id in seen:  # the iso BAMs carry every record twice, only keep the first
-            continue
-        seen.add(read_id)
         if flag & 0x4:  # unmapped
             contig, ce, kind = "*", "", "Unmapped"
         else:
@@ -101,10 +158,12 @@ def _classify_locus(locus, bam, ref, threads, structures):
 
 
 def classify(iso_dir, loci_dir, mix, config):
-    """Remap every locus's reads and return rows of (locus, read_id, contig, CE, structure).
+    """Remap every locus's reads and return (rows, status).
 
-    A locus that can't be remapped (missing reference, aligner error) is skipped with a
-    warning rather than silently dropped, so I never lose a locus without noticing."""
+    rows are (locus, read_id, contig, CE, structure). status is one (locus, state, detail) per
+    locus I looked at, so a locus that gave nothing is written down instead of just being missing.
+    Before this a run that classified nothing finished the same way as one that worked.
+    """
     # check the tools exist first, otherwise every locus would "fail" the same confusing way
     for tool in ("samtools", "minimap2"):
         if shutil.which(tool) is None:
@@ -112,24 +171,47 @@ def classify(iso_dir, loci_dir, mix, config):
 
     structures = load_structure_types(loci_dir)
     bams = sorted(glob.glob(f"{iso_dir}/*_{mix}.bam_alignment.sorted.bam"))
+    if not bams:
+        # the glob matching nothing used to sail straight through to empty output and exit 0,
+        # which any batch harness reads as success
+        raise RuntimeError(
+            f"no per-locus reads found: nothing in {iso_dir} matches *_{mix}.bam_alignment.sorted.bam"
+        )
+
     rows = []
-    skipped = []
+    status = []
+    duplicates = 0
     for bam in bams:
         locus = os.path.basename(bam).replace(f"_{mix}.bam_alignment.sorted.bam", "")
         if locus in loci.EXCLUDE:
+            status.append((locus, "excluded", "on the exclude list"))
             continue
         ref = f"{loci_dir}/{locus}.fa"
         if not os.path.exists(ref):
-            skipped.append((locus, "no reference fasta"))
+            status.append((locus, "no_reference_fasta", ref))
             continue
+        stats = {"unique": 0, "duplicate": 0, "truncated": 0}
         try:
-            rows.extend(_classify_locus(locus, bam, ref, config.threads, structures))
-        except RuntimeError as error:
+            # buffer the locus before committing it: _remap only learns the aligner died once the
+            # stream ends, and half a locus's reads already merged into rows would be invisible
+            local = list(_classify_locus(locus, bam, ref, config.threads, structures, stats))
+        except (RuntimeError, ValueError, IndexError, OSError) as error:
             # keep going with the other loci, but say out loud which one we lost and why
-            skipped.append((locus, str(error)))
+            status.append((locus, "aligner_failed", str(error)))
+            continue
+        duplicates += stats["duplicate"]
+        rows.extend(local)
+        status.append((locus, "classified", f"{len(local)} reads"))
 
-    if skipped:
-        print(f"warning: skipped {len(skipped)} loci during classify:", file=sys.stderr)
-        for locus, reason in skipped:
-            print(f"  - {locus}: {reason}", file=sys.stderr)
-    return rows
+    failed = [entry for entry in status if entry[1] in ("no_reference_fasta", "aligner_failed")]
+    if failed:
+        print(f"warning: skipped {len(failed)} loci during classify:", file=sys.stderr)
+        for locus, state, detail in failed:
+            print(f"  - {locus}: {state}: {detail}", file=sys.stderr)
+    if duplicates:
+        print(f"dropped {duplicates} duplicate read records before alignment")
+    if not rows:
+        raise RuntimeError(
+            f"classify produced no reads from {len(bams)} per-locus bams in {iso_dir}"
+        )
+    return rows, status

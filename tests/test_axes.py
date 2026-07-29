@@ -1,0 +1,40 @@
+"""The structure-axis measurement: it has to read the full motif, not the coarse label."""
+
+from mixmastr.axes import axis_table, motif_from_contig
+
+
+def test_motif_is_read_off_the_contig_name():
+    assert motif_from_contig("D12S391_CE18_[AGAT]11_[AGAC]6_AGAT") == "[AGAT]11_[AGAC]6_AGAT"
+    assert motif_from_contig("D1S1656_CE12_CCTA_[TCTA]11") == "CCTA_[TCTA]11"
+    assert motif_from_contig("*") == ""  # unmapped
+    assert motif_from_contig("something_unparseable") == ""
+
+
+def test_axis_table_counts_distinct_motifs_at_the_modal_length():
+    # two motifs at CE12 that the catalogue puts under the same label. counting them as two is
+    # the point - otherwise a locus with nothing to separate looks the same as one where the
+    # difference is there and we're dropping it.
+    rows = [
+        ("D1S1656", "r1", "D1S1656_CE12_CCTA_[TCTA]11", "12", "Simple"),
+        ("D1S1656", "r2", "D1S1656_CE12_CCTA_[TCTA]11", "12", "Simple"),
+        ("D1S1656", "r3", "D1S1656_CE12_CCTA_[TCTA]11", "12", "Simple"),
+        ("D1S1656", "r4", "D1S1656_CE12_[TCTA]12", "12", "Simple"),
+        ("D1S1656", "r5", "D1S1656_CE16_CCTA_[TCTA]15", "16", "Simple"),
+    ]
+    (row,) = axis_table(rows)
+    locus, reads, modal_ce, at_modal, motifs_here, top_share, motifs_total, kinds, top = row
+    assert (locus, reads, modal_ce, at_modal) == ("D1S1656", 5, "12", 4)
+    assert motifs_here == 2  # one structure type by the label, two by the motif
+    assert top_share == 0.75
+    assert motifs_total == 3
+    assert kinds == 1
+    assert top == "CCTA_[TCTA]11"
+
+
+def test_unmapped_reads_are_not_counted():
+    rows = [
+        ("TPOX", "r1", "TPOX_CE8_[AATG]8", "8", "Simple"),
+        ("TPOX", "r2", "*", "", "Unmapped"),
+    ]
+    (row,) = axis_table(rows)
+    assert row[1] == 1  # the unmapped read has no length, so it isn't a read at any of them
