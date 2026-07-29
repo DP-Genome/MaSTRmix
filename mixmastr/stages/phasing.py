@@ -111,13 +111,13 @@ def _assign(counts, config):
 def _assign_by_ce(counts, by_ce, config):
     """(observed haplotype, CE) -> {real haplotype: share of the read}.
 
-    Same idea as _assign, but a read is split by how the real haplotypes divide up AT ITS OWN
-    LENGTH rather than across the whole locus. Length is evidence: at VWA the locus splits AACT
-    90 / GTTC 10, but at CE14 - which is the minor's allele - it is 7 / 93. Splitting an
-    ambiguous CE14 read by the locus-wide figure sends it the wrong way.
+    Same as _assign, but a read is split by how the real haplotypes divide at its own length
+    rather than across the whole locus. at VWA the locus is AACT 90 / GTTC 10 while CE14, the
+    minor's own allele, is 7 / 93, so the locus-wide figure sends an ambiguous CE14 read the
+    wrong way.
 
-    Where a length has no real haplotype called outright, there is nothing to condition on and
-    the locus-wide split is used instead.
+    Where a length has nothing called outright there is nothing to condition on, so the
+    locus-wide split is used.
     """
     real = _real_haplotypes(counts, config)
     if not real:

@@ -1,11 +1,10 @@
 """per-read base at each flanking SNP: pileup the whole-genome bam at every panel SNP that
 sits outside its STR repeat.
 
-two quality gates, and they only started being worth anything once phasing learned to treat a
-missing position as missing. before that, dropping a low-quality base just moved the read from
-one wrong haplotype to another - pysam leaves the position uncovered, patterns writes ".", and
-that used to be its own branch. now the read is shared over the haplotypes it could still be, so
-a dropped base costs nothing and removes a wrong call.
+two quality gates, both off by default. they do filter - Q20 drops 14% of the observations here
+and MAPQ 20 another 0.6% - but every setting gives the same calls, because min_hap_support
+absorbs the same reads downstream anyway. worth having for a run where the mapping is dirtier
+than this one.
 """
 
 import os
