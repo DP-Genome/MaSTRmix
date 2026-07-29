@@ -1,9 +1,10 @@
-"""cluster reads into (SNP haplotype, structure, CE) molecules per locus, and pick the
+"""cluster reads into (SNP haplotype, structure class, motif, CE) molecules per locus, and pick the
 informative SNPs.
 
-the SNP haplotype and the structure are stutter-invariant (only CE moves), so within one
-(haplotype, structure) branch the CE spread is the allele plus its stutter. only the informative
-SNPs go into the haplotype.
+the SNP haplotype and the block pattern are stutter-invariant - stutter changes a block's count,
+not the pattern - so within one (haplotype, class) branch the spread is the allele plus its own
+stutter. the block counts ride along as the atom identity, which is what tells two people apart
+at the same length. only the informative SNPs go into the haplotype.
 
 a position a read doesn't have - "." not covered, "-" a deletion - is missing, not a value. it
 used to go into the string as a character, so a read that agreed with every base it did see
@@ -14,16 +15,23 @@ of the locus) was bigger than a real minor haplotype (2.0%).
 
 from collections import Counter, defaultdict
 
+from mixmastr import motif
+
 
 def phasing(pattern_rows, legend_rows, config):
     """(molecule_rows, informative_rows).
 
-    molecule_rows:    (locus, snp_haplotype, structure, CE, n_reads)
+    molecule_rows:    (locus, snp_haplotype, structure_class, motif, CE, n_reads)
     informative_rows: (locus, index, pos, rsid, ref, alt)
     """
     reads = defaultdict(list)
-    for _read_id, locus, ce, _motif, structure, pattern in pattern_rows:
-        reads[locus].append((ce, structure, pattern))
+    for _read_id, locus, ce, motif_text, _kind, pattern in pattern_rows:
+        # the block pattern branches the peel, the block counts are the atom identity. the
+        # catalogue's STRUCTURE_TYPE label used to stand in for both and could do neither.
+        blocks = motif.parse(motif_text)
+        klass = motif.structure_class(blocks) if blocks else motif.UNKNOWN
+        allele = motif.allele(blocks) if blocks else motif.UNKNOWN
+        reads[locus].append((ce, klass, allele, pattern))
 
     legend = defaultdict(dict)
     for locus, index, pos, rsid, ref, alt in legend_rows:
@@ -39,19 +47,19 @@ def phasing(pattern_rows, legend_rows, config):
 
         molecules = defaultdict(float)
         if not informative:
-            for ce, structure, _pattern in rows:
-                molecules[(".", structure, ce)] += 1.0
+            for ce, klass, allele, _pattern in rows:
+                molecules[(".", klass, allele, ce)] += 1.0
         else:
-            observed = ["".join(pattern[i] for i in informative) for _ce, _s, pattern in rows]
+            observed = ["".join(pattern[i] for i in informative) for *_rest, pattern in rows]
             weights = _assign(Counter(observed), config)
-            for (ce, structure, _pattern), hap in zip(rows, observed, strict=True):
+            for (ce, klass, allele, _pattern), hap in zip(rows, observed, strict=True):
                 for target, share in weights[hap].items():
-                    molecules[(target, structure, ce)] += share
-        for (hap, structure, ce), n in molecules.items():
+                    molecules[(target, klass, allele, ce)] += share
+        for (hap, klass, allele, ce), n in molecules.items():
             if n > 0:
-                molecule_rows.append((locus, hap, structure, ce, round(n, 4)))
+                molecule_rows.append((locus, hap, klass, allele, ce, round(n, 4)))
 
-    molecule_rows.sort(key=lambda r: (r[0], r[1], -r[4]))
+    molecule_rows.sort(key=lambda r: (r[0], r[1], -r[5]))
     return molecule_rows, informative_rows
 
 
@@ -104,7 +112,7 @@ def _informative_positions(rows, n_positions, config):
     # called bases. no coverage floor: the MAF filter upstream already keeps only real SNPs.
     informative = []
     for i in range(n_positions):
-        counts = Counter(r[2][i] for r in rows if r[2][i] not in ".-")
+        counts = Counter(r[3][i] for r in rows if r[3][i] not in ".-")
         total = sum(counts.values())
         if total < 1 or len(counts) < 2:
             continue

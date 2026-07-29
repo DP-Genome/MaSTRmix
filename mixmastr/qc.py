@@ -179,9 +179,11 @@ def _informative_ratio(sample, model, config):
             continue
         depth = sample.depth[locus]
         by_allele = defaultdict(lambda: defaultdict(float))
-        for (snp, structure, ce), reads in model.resolve(sample.molecules[locus], locus).items():
+        for (snp, _klass, allele, ce), reads in model.resolve(
+            sample.molecules[locus], locus
+        ).items():
             if loci.concrete(snp):
-                by_allele[(structure, ce)][snp] += reads
+                by_allele[(allele, ce)][snp] += reads
         for snp_reads in by_allele.values():
             if sum(snp_reads.values()) < config.noise * depth:
                 continue

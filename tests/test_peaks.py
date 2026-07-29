@@ -13,9 +13,9 @@ def sample_with(molecules, depth):
 
 def test_call_alleles_keeps_peaks_above_the_floor():
     molecules = [
-        ("A", "Simple", 15.0, 700),  # major
-        ("A", "Simple", 14.0, 70),  # major back stutter, peeled away
-        ("T", "Simple", 12.0, 250),  # minor, its own SNP branch
+        ("A", "AGATn", "[AGAT]15", 15.0, 700),  # major
+        ("A", "AGATn", "[AGAT]14", 14.0, 70),  # major back stutter, peeled away
+        ("T", "AGATn", "[AGAT]12", 12.0, 250),  # minor, its own SNP branch
     ]
     sample = sample_with(molecules, 1020)
     called = {(a.snp, a.ce) for a in call_alleles(sample, "TEST", model(), 0.10)}
@@ -26,8 +26,8 @@ def test_call_alleles_keeps_peaks_above_the_floor():
 
 def test_floor_sets_how_deep_the_minor_is_reached():
     molecules = [
-        ("A", "Simple", 15.0, 900),
-        ("T", "Simple", 12.0, 50),  # 5% minor
+        ("A", "AGATn", "[AGAT]15", 15.0, 900),
+        ("T", "AGATn", "[AGAT]12", 12.0, 50),  # 5% minor
     ]
     sample = sample_with(molecules, 950)
     strict = {(a.snp, a.ce) for a in call_alleles(sample, "TEST", model(), 0.10)}

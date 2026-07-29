@@ -9,48 +9,56 @@ def model():
 
 def test_peel_collapses_stutter_into_the_allele():
     molecules = [
-        ("A", "Simple", 15.0, 1000),
-        ("A", "Simple", 14.0, 100),  # n-1 back stutter, 10% of the allele
-        ("A", "Simple", 16.0, 50),  # n+1 forward stutter, 5%
+        ("A", "AGATn", "[AGAT]15", 15.0, 1000),
+        ("A", "AGATn", "[AGAT]14", 14.0, 100),  # n-1 back stutter, 10% of the allele
+        ("A", "AGATn", "[AGAT]16", 16.0, 50),  # n+1 forward stutter, 5%
     ]
     alleles = model().resolve(molecules, "TEST")
-    assert alleles[("A", "Simple", 15.0)] == pytest.approx(1150)  # 1000 + 100 + 50 folded in
+    assert alleles[("A", "AGATn", "[AGAT]15", 15.0)] == pytest.approx(
+        1150
+    )  # 1000 + 100 + 50 folded in
     # the two stutter peaks were folded into the allele, so they're no longer real alleles
-    assert ("A", "Simple", 14.0) not in alleles
-    assert ("A", "Simple", 16.0) not in alleles
+    assert ("A", "AGATn", "[AGAT]14", 14.0) not in alleles
+    assert ("A", "AGATn", "[AGAT]16", 16.0) not in alleles
 
 
 def test_peel_stays_within_its_branch():
     # one CE apart but a different SNP branch, so not the 15 allele's stutter
     molecules = [
-        ("A", "Simple", 15.0, 1000),
-        ("T", "Simple", 14.0, 300),
+        ("A", "AGATn", "[AGAT]15", 15.0, 1000),
+        ("T", "AGATn", "[AGAT]14", 14.0, 300),
     ]
     alleles = model().resolve(molecules, "TEST")
-    assert alleles[("A", "Simple", 15.0)] == 1000
-    assert alleles[("T", "Simple", 14.0)] == 300
+    assert alleles[("A", "AGATn", "[AGAT]15", 15.0)] == 1000
+    assert alleles[("T", "AGATn", "[AGAT]14", 14.0)] == 300
 
 
 def test_uncalibrated_locus_is_flagged_not_silently_unpeeled():
     # with no ratios resolve() hands the histogram straight back, so the n-1 stutter is still
     # sitting there looking like a second allele. the model needs a way to say it couldn't peel
     # this one, otherwise that stutter peak ends up as the minor's allele.
-    molecules = [("A", "Simple", 15.0, 1000), ("A", "Simple", 14.0, 100)]
+    molecules = [("A", "AGATn", "[AGAT]15", 15.0, 1000), ("A", "AGATn", "[AGAT]14", 14.0, 100)]
     m = model()
     assert m.is_calibrated("TEST")
     assert not m.is_calibrated("UNKNOWN")
     alleles = m.resolve(molecules, "UNKNOWN")
-    assert alleles[("A", "Simple", 15.0)] == 1000
-    assert alleles[("A", "Simple", 14.0)] == 100  # unpeeled, hence the flag above
+    assert alleles[("A", "AGATn", "[AGAT]15", 15.0)] == 1000
+    assert alleles[("A", "AGATn", "[AGAT]14", 14.0)] == 100  # unpeeled, hence the flag above
 
 
 def test_peel_conserves_reads():
     # nothing should be dropped - candidate_alleles turns these into shares and the fit predicts
     # shares adding to 1, so missing reads just come back as error
     molecules = [
-        ("A", "Simple", 15.0, 1000),
-        ("A", "Simple", 14.0, 300),  # more than the 10% the model expects, so some is left over
-        ("A", "Simple", 16.0, 200),
+        ("A", "AGATn", "[AGAT]15", 15.0, 1000),
+        (
+            "A",
+            "AGATn",
+            "[AGAT]14",
+            14.0,
+            300,
+        ),  # more than the 10% the model expects, so some is left over
+        ("A", "AGATn", "[AGAT]16", 16.0, 200),
     ]
     alleles = model().resolve(molecules, "TEST")
     assert sum(alleles.values()) == pytest.approx(1500)
@@ -58,10 +66,10 @@ def test_peel_conserves_reads():
 
 def test_peel_conserves_reads_across_branches():
     molecules = [
-        ("A", "Simple", 15.0, 1000),
-        ("A", "Simple", 14.0, 250),
-        ("T", "Simple", 12.0, 400),
-        ("T", "Simple", 11.0, 90),
+        ("A", "AGATn", "[AGAT]15", 15.0, 1000),
+        ("A", "AGATn", "[AGAT]14", 14.0, 250),
+        ("T", "AGATn", "[AGAT]12", 12.0, 400),
+        ("T", "AGATn", "[AGAT]11", 11.0, 90),
     ]
     alleles = model().resolve(molecules, "TEST")
     assert sum(alleles.values()) == pytest.approx(1740)
@@ -73,12 +81,49 @@ def test_leftover_stutter_is_split_between_two_parents():
     # 0.10 * 1000 = 100 down onto 15 and 14 throws 0.05 * 800 = 40 up onto it, so 140 covers the
     # 100 reads sitting there and 15 isn't a real allele
     molecules = [
-        ("A", "Simple", 16.0, 1000),
-        ("A", "Simple", 15.0, 100),
-        ("A", "Simple", 14.0, 800),
+        ("A", "AGATn", "[AGAT]16", 16.0, 1000),
+        ("A", "AGATn", "[AGAT]15", 15.0, 100),
+        ("A", "AGATn", "[AGAT]14", 14.0, 800),
     ]
     alleles = model().resolve(molecules, "TEST")
     assert sum(alleles.values()) == pytest.approx(1900)
-    assert ("A", "Simple", 15.0) not in alleles
-    assert alleles[("A", "Simple", 16.0)] == pytest.approx(1000 + 100 * 100 / 140)
-    assert alleles[("A", "Simple", 14.0)] == pytest.approx(800 + 100 * 40 / 140)
+    assert ("A", "AGATn", "[AGAT]15", 15.0) not in alleles
+    assert alleles[("A", "AGATn", "[AGAT]16", 16.0)] == pytest.approx(1000 + 100 * 100 / 140)
+    assert alleles[("A", "AGATn", "[AGAT]14", 14.0)] == pytest.approx(800 + 100 * 40 / 140)
+
+
+def test_two_alleles_of_the_same_length_stay_apart():
+    # the D12S391 case: both people are CE18, but on different block counts. under the old
+    # STRUCTURE_TYPE label these were one atom and nothing could tell them apart.
+    molecules = [
+        ("A", "AGATn_AGACn_AGATn", "[AGAT]11_[AGAC]6_[AGAT]1", 18.0, 700),
+        ("A", "AGATn_AGACn_AGATn", "[AGAT]10_[AGAC]7_[AGAT]1", 18.0, 300),
+    ]
+    alleles = model().resolve(molecules, "TEST")
+    assert len(alleles) == 2
+    assert alleles[("A", "AGATn_AGACn_AGATn", "[AGAT]11_[AGAC]6_[AGAT]1", 18.0)] == 700
+    assert alleles[("A", "AGATn_AGACn_AGATn", "[AGAT]10_[AGAC]7_[AGAT]1", 18.0)] == 300
+
+
+def test_stutter_folds_along_the_block_lattice():
+    # a CE18 parent loses a repeat from either block, so it has two CE17 products and the longer
+    # block takes the bigger share (11 vs 6). both products fold back into the one parent.
+    molecules = [
+        ("A", "AGATn_AGACn_AGATn", "[AGAT]11_[AGAC]6_[AGAT]1", 18.0, 1000),
+        ("A", "AGATn_AGACn_AGATn", "[AGAT]10_[AGAC]6_[AGAT]1", 17.0, 60),
+        ("A", "AGATn_AGACn_AGATn", "[AGAT]11_[AGAC]5_[AGAT]1", 17.0, 30),
+    ]
+    alleles = model().resolve(molecules, "TEST")
+    assert list(alleles) == [("A", "AGATn_AGACn_AGATn", "[AGAT]11_[AGAC]6_[AGAT]1", 18.0)]
+    assert sum(alleles.values()) == pytest.approx(1090)
+
+
+def test_a_real_allele_one_repeat_down_is_not_eaten_as_stutter():
+    # a minor allele sitting at CE17 on a DIFFERENT block pattern is in its own branch, so the
+    # CE18 major's stutter can't reach it however big the major is
+    molecules = [
+        ("A", "AGATn_AGACn_AGATn", "[AGAT]11_[AGAC]6_[AGAT]1", 18.0, 1000),
+        ("A", "AGATn_AGACn", "[AGAT]10_[AGAC]7", 17.0, 90),
+    ]
+    alleles = model().resolve(molecules, "TEST")
+    assert alleles[("A", "AGATn_AGACn", "[AGAT]10_[AGAC]7", 17.0)] == 90

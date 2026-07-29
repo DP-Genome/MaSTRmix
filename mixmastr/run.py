@@ -25,7 +25,7 @@ from mixmastr.stages.patterns import patterns
 from mixmastr.stages.phasing import phasing
 from mixmastr.stutter import StutterModel
 
-MOLECULE_HEADER = ("locus", "snp_haplotype", "structure", "CE", "n_reads")
+MOLECULE_HEADER = ("locus", "snp_haplotype", "structure_class", "motif", "CE", "n_reads")
 INFORMATIVE_HEADER = ("locus", "index", "pos", "rsid", "ref", "alt")
 
 # what main() returns to the shell. a run that produced no profiles must not look like one that
@@ -66,8 +66,8 @@ def write_peeled(path, sample, model):
         out.write("\t".join(MOLECULE_HEADER) + "\n")
         for locus in sorted(sample.molecules):
             peeled = model.resolve(sample.molecules[locus], locus)
-            for (snp, structure, ce), reads in sorted(peeled.items(), key=lambda kv: -kv[1]):
-                out.write(f"{locus}\t{snp}\t{structure}\t{ce:g}\t{reads:g}\n")
+            for (snp, klass, allele, ce), reads in sorted(peeled.items(), key=lambda kv: -kv[1]):
+                out.write(f"{locus}\t{snp}\t{klass}\t{allele}\t{ce:g}\t{reads:g}\n")
 
 
 def write_profile(path, profile, method=None):

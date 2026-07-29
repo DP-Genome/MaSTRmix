@@ -72,5 +72,5 @@ def test_phasing_conserves_reads():
     molecule_rows, _informative = phasing(
         rows_for(patterns), legend_for(1), config(min_minor=0.05, min_hap_support=0.0)
     )
-    assert sum(row[4] for row in molecule_rows) == len(patterns)
+    assert sum(row[5] for row in molecule_rows) == len(patterns)
     assert {row[1] for row in molecule_rows} == {"A", "T"}  # no "." or "-" branch survives

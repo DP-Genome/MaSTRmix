@@ -1,6 +1,6 @@
 """Deconvolution: share each locus's molecules out between the two contributors.
 
-Every read carries a full identity - (flank-SNP haplotype, STR structure variant, CE length) -
+Every read carries a full identity - (flank-SNP haplotype, repeat block counts, CE length) -
 and the stutter peel leaves clean atoms keyed by that identity. Two diploid people have at most
 four real alleles between them; everything else at a locus is low-depth noise. So the whole job
 is: keep the top few atoms by depth (the candidate alleles - two people make at most four), then
@@ -49,7 +49,7 @@ def deconvolve(sample, model, phi, n_males=2, n_females=0):
 
 def candidate_alleles(sample, model, locus):
     """The peeled atoms with the most reads at this locus (top MAX_CANDIDATES), each as
-    ((snp, structure, ce) identity, share of locus depth), biggest first. Two contributors make
+    ((snp, structure class, motif, ce) identity, share of locus depth), biggest first. Two people make
     at most four real alleles, so the top few atoms are the real ones and the rest is stutter or
     noise - no depth threshold needed, the count of people is the cutoff."""
     if sample.depth.get(locus, 0) <= 0:
@@ -135,9 +135,9 @@ def _call_locus(sample, model, locus, phi, n_males, n_females):
     if not candidates or not ploidies:
         return None
     _best, major_slots, minor_slots = _best_split(candidates, ploidies, phi)
-    # a genotype is the CE lengths of its chromosome copies (CE is the third field of the identity)
-    major_geno = sorted(candidates[k][0][2] for k in major_slots)
-    minor_geno = sorted(candidates[k][0][2] for k in minor_slots)
+    # a genotype is the CE lengths of its chromosome copies (CE is the last field of the identity)
+    major_geno = sorted(candidates[k][0][3] for k in major_slots)
+    minor_geno = sorted(candidates[k][0][3] for k in minor_slots)
     # a contributor is "resolved" only when its best genotype is the unique one within tolerance;
     # a near-tie (another genotype fits about as well) leaves that contributor "unresolved"
     major_method = _status(_plausible(candidates, ploidies, phi, "major"))
@@ -159,7 +159,7 @@ def _plausible(candidates, ploidies, phi, which):
     scored = []
     for _ploidy, major_slots, minor_slots, residual in _all_splits(candidates, ploidies, phi):
         slots = major_slots if which == "major" else minor_slots
-        scored.append((residual, tuple(sorted(candidates[k][0][2] for k in slots))))
+        scored.append((residual, tuple(sorted(candidates[k][0][3] for k in slots))))
     if not scored:
         return []
     best = min(residual for residual, _geno in scored)

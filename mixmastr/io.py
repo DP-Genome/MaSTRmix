@@ -8,7 +8,7 @@ from pathlib import Path
 def load_molecules(path):
     """Read molecules.tsv.
 
-    Returns two dicts: molecules[locus] = [(snp, structure, ce, reads), ...] and
+    Returns two dicts: molecules[locus] = [(snp, structure_class, motif, ce, reads), ...] and
     depth[locus] = total reads at that locus. Rows with no CE (a read that didn't resolve
     to a length) or a bad number are skipped.
     """
@@ -20,9 +20,9 @@ def load_molecules(path):
             return {}, {}
         for line in handle:
             fields = line.rstrip("\n").split("\t")
-            if len(fields) != 5:
+            if len(fields) != 6:
                 continue  # not a full row, skip it
-            locus, snp, structure, ce, reads = fields
+            locus, snp, klass, allele, ce, reads = fields
             if not ce:
                 continue
             try:
@@ -32,7 +32,7 @@ def load_molecules(path):
                 reads = float(reads)
             except ValueError:
                 continue  # junk in the CE or reads column
-            molecules[locus].append((snp, structure, ce, reads))
+            molecules[locus].append((snp, klass, allele, ce, reads))
             depth[locus] += reads
     return dict(molecules), dict(depth)
 

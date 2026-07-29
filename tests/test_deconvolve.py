@@ -11,7 +11,7 @@ def build(atoms):
     model = StutterModel({name: LocusStutter(0.08, 0.04, 0.0, 0.0, 9) for name in atoms})
     mol, depth = {}, {}
     for name, rows in atoms.items():
-        mol[name] = [(snp, structure, float(ce), n) for snp, structure, ce, n in rows]
+        mol[name] = [(snp, k, a, float(ce), n) for snp, k, a, ce, n in rows]
         depth[name] = sum(n for *_rest, n in rows)
     return Sample("test", mol, depth, set()), model
 
@@ -22,10 +22,10 @@ def test_two_het_contributors():
     sample, model = build(
         {
             "AUT0": [
-                (".", "S", 15, 375),
-                (".", "S", 17, 375),
-                (".", "S", 12, 125),
-                (".", "S", 14, 125),
+                (".", "AGATn", "[AGAT]15", 15, 375),
+                (".", "AGATn", "[AGAT]17", 17, 375),
+                (".", "AGATn", "[AGAT]12", 12, 125),
+                (".", "AGATn", "[AGAT]14", 14, 125),
             ]
         }
     )
@@ -40,7 +40,15 @@ def test_shared_allele_recovered_by_dosage():
     # major 16/19, minor 14/16 - the 16 is shared, so its atom carries a copy from both people.
     # at phi=0.75 the 16 atom sits at 0.375 (major) + 0.125 (minor) = 0.5, and the dosage fit
     # splits it out instead of leaving the minor's 16 hidden under the major.
-    sample, model = build({"AUT0": [(".", "S", 16, 500), (".", "S", 19, 375), (".", "S", 14, 125)]})
+    sample, model = build(
+        {
+            "AUT0": [
+                (".", "AGATn", "[AGAT]16", 16, 500),
+                (".", "AGATn", "[AGAT]19", 19, 375),
+                (".", "AGATn", "[AGAT]14", 14, 125),
+            ]
+        }
+    )
     major, minor, _major_method, minor_method = deconvolve(sample, model, 0.75)
     assert major["AUT0"] == [16.0, 19.0]
     assert minor["AUT0"] == [14.0, 16.0]  # the shared 16 is recovered into the minor
@@ -50,23 +58,35 @@ def test_shared_allele_recovered_by_dosage():
 def test_separated_by_snp_at_the_same_length():
     # both people are length 13 but on different flank bases - two atoms, same CE, different SNP.
     # the fit still separates them because it works on the atoms, not on the pooled length.
-    sample, model = build({"AUT0": [("A", "S", 13, 750), ("T", "S", 13, 250)]})
+    sample, model = build(
+        {"AUT0": [("A", "AGATn", "[AGAT]13", 13, 750), ("T", "AGATn", "[AGAT]13", 13, 250)]}
+    )
     major, minor, _mm, _nm = deconvolve(sample, model, 0.75)
     assert major["AUT0"] == [13.0, 13.0]  # major homozygous 13 on the A haplotype
     assert minor["AUT0"] == [13.0, 13.0]  # minor homozygous 13 on the T haplotype
 
 
 def test_candidates_are_the_top_atoms_by_depth():
-    sample, model = build({"AUT0": [(".", "S", 12, 500), ("A", "S", 12, 300), (".", "S", 20, 100)]})
+    sample, model = build(
+        {
+            "AUT0": [
+                (".", "AGATn", "[AGAT]12", 12, 500),
+                ("A", "AGATn", "[AGAT]12", 12, 300),
+                (".", "AGATn", "[AGAT]20", 20, 100),
+            ]
+        }
+    )
     cands = candidate_alleles(sample, model, "AUT0")
-    assert cands[0][0] == (".", "S", 12.0)  # biggest first, keyed by full identity
+    assert cands[0][0] == (".", "AGATn", "[AGAT]12", 12.0)  # biggest first, full identity
     assert cands[0][1] > cands[1][1] > cands[2][1]
 
 
 def test_minor_possibilities_lists_a_tie():
     # depths put the minor exactly between homozygous 13/13 and the shared 13/15, so both fit
     # equally well and should be listed rather than one being forced.
-    sample, model = build({"AUT0": [(".", "S", 15, 812), (".", "S", 13, 188)]})
+    sample, model = build(
+        {"AUT0": [(".", "AGATn", "[AGAT]15", 15, 812), (".", "AGATn", "[AGAT]13", 13, 188)]}
+    )
     major, _minor, major_method, minor_method = deconvolve(sample, model, 0.75)
     assert major["AUT0"] == [15.0, 15.0]
     assert major_method["AUT0"] == "resolved"  # the major is clear
@@ -81,7 +101,13 @@ def test_candidate_shares_sum_to_one():
     # the fit compares these against predicted shares adding to 1, so anything less is error
     # before the fit even starts, and it'd be a different amount at every locus
     sample, model = build(
-        {"AUT0": [(".", "S", 15, 1000), (".", "S", 14, 250), (".", "S", 20, 300)]}
+        {
+            "AUT0": [
+                (".", "AGATn", "[AGAT]15", 15, 1000),
+                (".", "AGATn", "[AGAT]14", 14, 250),
+                (".", "AGATn", "[AGAT]20", 20, 300),
+            ]
+        }
     )
     shares = [share for _identity, share in candidate_alleles(sample, model, "AUT0")]
     assert sum(shares) == pytest.approx(1.0)
@@ -90,7 +116,7 @@ def test_candidate_shares_sum_to_one():
 def test_y_locus_gives_no_allele_to_a_female_contributor():
     # a woman has no Y. this used to hand both contributors a copy of the man's haplotype, so
     # minor_profile.tsv had her down as a homozygous Y carrier.
-    sample, model = build({"DYS391": [(".", "S", 11, 1000)]})
+    sample, model = build({"DYS391": [(".", "AGATn", "[AGAT]11", 11, 1000)]})
 
     two_men = deconvolve(sample, model, 0.75, n_males=2, n_females=0)
     assert two_men[0]["DYS391"] == [11.0] and two_men[1]["DYS391"] == [11.0]

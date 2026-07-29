@@ -5,9 +5,29 @@ allele before anything downstream sees the peaks.
 from collections import defaultdict
 from dataclasses import dataclass
 
+from mixmastr import motif
+
 # how many stutter standard deviations above the expected level a small peak has to be
 # before I treat it as a real allele rather than a taller neighbour's stutter
 STUTTER_BAND_SD = 2.0
+
+
+def _order(key):
+    # a sort key that works for both kinds of peak, so ties break the same way every run
+    return str(key)
+
+
+def neighbours(key, step):
+    """The peaks one repeat away from this one, as (peak, weight) pairs.
+
+    A block vector moves on the lattice - any one block gains or loses a repeat - so a compound
+    repeat has several products in each direction, weighted by block length. A bare CE just moves
+    by one, which is what the tool did everywhere before the motif was kept, and is still what
+    happens for a read whose motif didn't parse.
+    """
+    if isinstance(key, tuple):
+        return motif.neighbours(list(key), step)
+    return [(round(key + step, 1), 1.0)]
 
 
 @dataclass
@@ -67,21 +87,31 @@ class StutterModel:
                 )
 
     def resolve(self, molecules, locus):
-        """Peel stutter inside each (SNP, structure) branch of a locus.
+        """Peel stutter inside each (SNP haplotype, structure class) branch of a locus.
 
-        molecules is [(snp, structure, ce, reads), ...] for one locus. this is the molecule
-        method in action: stutter keeps the flank haplotype and structure of the allele it
-        came from, so it can only fold back into a peak that shares BOTH. that stops a minor
-        contributor's real allele from being eaten by a major's stutter just because they
+        molecules is [(snp, structure_class, allele, ce, reads), ...] for one locus. this is the
+        molecule method in action: stutter keeps the flank haplotype and the block pattern of the
+        allele it came from, so it can only fold back into a peak that shares BOTH. that stops a
+        minor contributor's real allele from being eaten by a major's stutter just because they
         happen to be the same length.
+
+        Inside a branch the peaks are block vectors, not lengths, so two alleles of the same
+        length but different block counts stay apart - which is the whole reason for keeping the
+        motif. Where the motif didn't parse we fall back to peeling on CE, which is what the
+        tool did everywhere before.
         """
         branches = defaultdict(lambda: defaultdict(float))
-        for snp, structure, ce, reads in molecules:
-            branches[(snp, structure)][ce] += reads
+        keys = {}
+        for snp, klass, allele, ce, reads in molecules:
+            blocks = motif.parse(allele)
+            key = tuple(blocks) if blocks else round(float(ce), 1)
+            branches[(snp, klass)][key] += reads
+            keys[(snp, klass, key)] = (allele, ce)
         alleles = {}
-        for (snp, structure), histogram in branches.items():
-            for ce, reads in self._peel(histogram, locus).items():
-                alleles[(snp, structure, ce)] = reads
+        for (snp, klass), histogram in branches.items():
+            for key, reads in self._peel(histogram, locus).items():
+                allele, ce = keys[(snp, klass, key)]
+                alleles[(snp, klass, allele, ce)] = reads
         return alleles
 
     def _peel(self, histogram, locus):
@@ -99,59 +129,73 @@ class StutterModel:
         to the allele it came from, so the branch comes out with the same total it went in with.
         The fit downstream predicts shares that add up to 1, so reads dropped here would just turn
         into error it can't account for.
+
+        A peak is whatever `neighbours` says is one repeat away - a block vector when the motif
+        parsed, a CE otherwise. A compound repeat can lose its repeat in more than one block, so
+        an allele's stutter is split over several products rather than landing on one, weighted
+        by block length.
         """
         stutter = self.ratios.get(locus)
         if stutter is None:
             return dict(histogram)
 
+        # what one peak throws onto another: the parent's stutter for that direction, times this
+        # neighbour's share of it. with a single neighbour the share is 1 and this is the old
+        # scalar behaviour.
+        def thrown(parent, step, ratio):
+            targets = [(key, w) for key, w in neighbours(parent, step) if key in histogram]
+            total = sum(w for _key, w in targets)
+            if total <= 0:
+                return {}
+            return {key: ratio * histogram[parent] * w / total for key, w in targets}
+
         # pass 1: which peaks are real alleles, and which are just a taller allele's stutter?
         real = set()
-        for ce in sorted(histogram, key=histogram.get, reverse=True):
-            height = histogram[ce]
-            above, below = round(ce + 1.0, 1), round(ce - 1.0, 1)
+        for key in sorted(histogram, key=lambda k: (histogram[k], _order(k)), reverse=True):
+            height = histogram[key]
             explained = 0.0
-            if above in real and histogram[above] > height:  # its n-1 stutter lands on ce
-                explained += (stutter.sr_minus + STUTTER_BAND_SD * stutter.sd_minus) * histogram[
-                    above
-                ]
-            if below in real and histogram[below] > height:  # its n+1 stutter lands on ce
-                explained += (stutter.sr_plus + STUTTER_BAND_SD * stutter.sd_plus) * histogram[
-                    below
-                ]
+            # a parent one step ABOVE throws its n-1 stutter down here; one step BELOW throws n+1
+            for step, ratio, spread in (
+                (1, stutter.sr_minus, stutter.sd_minus),
+                (-1, stutter.sr_plus, stutter.sd_plus),
+            ):
+                for parent, _w in neighbours(key, step):
+                    if parent in real and histogram[parent] > height:
+                        band = ratio + STUTTER_BAND_SD * spread
+                        explained += thrown(parent, -step, band).get(key, 0.0)
             if height > explained:
-                real.add(ce)
+                real.add(key)
 
         # pass 2a: each real allele reclaims the stutter it threw onto a real co-allele. stutter
         # lands on a neighbour whether or not that neighbour is a real allele too, and peeling it
         # there is what keeps a heterozygote balanced. only real alleles get a turn, so a stutter
         # peak never seeds stutter of its own (no n-2 leak).
         counts = dict(histogram)
-        for allele in sorted(real, key=lambda ce: (histogram[ce], ce), reverse=True):
-            height = histogram[allele]
-            for step, ratio in ((-1.0, stutter.sr_minus), (1.0, stutter.sr_plus)):
-                neighbour = round(allele + step, 1)
-                if neighbour in real and neighbour in counts:
-                    moved = min(ratio * height, counts[neighbour])  # clamp so we can't go negative
-                    counts[neighbour] -= moved
-                    counts[allele] += moved
+        for allele in sorted(real, key=lambda k: (histogram[k], _order(k)), reverse=True):
+            for step, ratio in ((-1, stutter.sr_minus), (1, stutter.sr_plus)):
+                for neighbour, amount in thrown(allele, step, ratio).items():
+                    if neighbour in real:
+                        moved = min(amount, counts[neighbour])  # clamp so we can't go negative
+                        counts[neighbour] -= moved
+                        counts[allele] += moved
 
         # pass 2b: whatever is left on a peak that isn't a real allele is stutter, so give the
         # whole thing back, split by how much each neighbour was expected to throw. pass 1 only
         # rejects a peak when a taller real neighbour explains it, so there's always somewhere
         # to put it.
-        for ce in sorted(counts):
-            if ce in real:
+        for key in sorted(counts, key=_order):
+            if key in real:
                 continue
-            residue = counts[ce]
-            # a real allele one step below throws its n+1 stutter up onto ce, one step above
-            # throws its n-1 stutter down onto it
+            residue = counts[key]
             claims = {}
-            for step, ratio in ((1.0, stutter.sr_minus), (-1.0, stutter.sr_plus)):
-                parent = round(ce + step, 1)
-                if parent in real:
-                    claims[parent] = ratio * histogram[parent]
+            for step, ratio in ((1, stutter.sr_minus), (-1, stutter.sr_plus)):
+                for parent, _w in neighbours(key, step):
+                    if parent in real:
+                        claims[parent] = claims.get(parent, 0.0) + thrown(parent, -step, ratio).get(
+                            key, 0.0
+                        )
             if not claims:
-                real.add(ce)  # nothing to hand it to, so keep it rather than lose the reads
+                real.add(key)  # nothing to hand it to, so keep it rather than lose the reads
                 continue
             total = sum(claims.values())
             if total <= 0:
@@ -159,5 +203,5 @@ class StutterModel:
                 total = float(len(claims))
             for parent, weight in claims.items():
                 counts[parent] += residue * weight / total
-            counts[ce] = 0.0
-        return {ce: counts[ce] for ce in real}
+            counts[key] = 0.0
+        return {key: counts[key] for key in real}

@@ -11,7 +11,7 @@ def build(loci):
     model = StutterModel({name: LocusStutter(0.08, 0.04, 0.0, 0.0, 9) for name in loci})
     mol, depth = {}, {}
     for name, alleles in loci.items():
-        mol[name] = [(".", "Simple", float(ce), n) for ce, n in alleles]
+        mol[name] = [(".", "AGATn", f"[AGAT]{int(ce)}", float(ce), n) for ce, n in alleles]
         depth[name] = sum(n for _, n in alleles)
     return Sample("test", mol, depth, set()), model
 
@@ -96,9 +96,12 @@ def test_informative_priority_uses_the_flank_snp_ratio(monkeypatch):
     names = ["AUT0", "AUT1", "INF0"]
     model = StutterModel({n: LocusStutter(0.08, 0.04, 0.0, 0.0, 9) for n in names})
     mol = {
-        "AUT0": [(".", "Simple", float(ce), n) for ce, n in four],
-        "AUT1": [(".", "Simple", float(ce), n) for ce, n in four],
-        "INF0": [("A", "Simple", 12.0, 700), ("T", "Simple", 12.0, 300)],  # shared length, 70/30
+        "AUT0": [(".", "AGATn", f"[AGAT]{ce}", float(ce), n) for ce, n in four],
+        "AUT1": [(".", "AGATn", f"[AGAT]{ce}", float(ce), n) for ce, n in four],
+        "INF0": [
+            ("A", "AGATn", "[AGAT]12", 12.0, 700),
+            ("T", "AGATn", "[AGAT]12", 12.0, 300),
+        ],  # shared length, 70/30
     }
     depth = {"AUT0": 1200, "AUT1": 1200, "INF0": 1000}
     sample = Sample("test", mol, depth, {"INF0"})
