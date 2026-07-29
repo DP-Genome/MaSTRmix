@@ -1,0 +1,10 @@
+Locus	Full_Motif	CE	STRUCTURE_TYPE	Annotation
+TH01	[AATG]5	5	Simple	.
+TH01	[AATG]6	6	Simple	.
+TH01	[AATG]7	7	Simple	.
+TH01	[AATG]8	8	Simple	.
+TH01	[AATG]9	9	Simple	.
+TH01	AGTG_[AATG]8	9	AGTG_prefix	.
+TH01	[AATG]6_ATG_[AATG]3	9.3	ATG_interruption	.
+TH01	[AATG]10	10	Simple	.
+TH01	[AATG]11	11	Simple	.

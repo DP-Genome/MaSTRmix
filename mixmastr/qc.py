@@ -1,0 +1,279 @@
+"""contributor count, sex, and mixture ratio for one sample."""
+
+import math
+import os
+import sys
+from collections import Counter, defaultdict
+from dataclasses import dataclass
+from itertools import combinations_with_replacement
+from statistics import median, pstdev, quantiles
+
+from mixmastr import loci
+from mixmastr.peaks import call_alleles
+
+# amelogenin amplicon (hg38), X vs Y homolog - the read counts give us the sex dosage
+AMELX = ("chrX", 11_296_000, 11_297_500)
+AMELY = ("chrY", 6_869_000, 6_870_500)
+AMEL_MIN_MAPQ = 20
+
+MIN_LOCI_AGREE = 2  # a chromosome count needs this many loci behind it before we trust it
+MIN_Y_LOCI = 5  # fewer clean Y loci than this and we use the autosomal fallback instead
+FEMALE_CUTOFF = 0.85  # male fraction below this means there's a female in the mix
+BALANCED = 0.05  # within this of 0.5 it's ~1:1 and major/minor stops meaning anything
+
+# how qc picks phi for a two-person mix:
+#   "Y"           - the haploid Y ratio when it applies (two men, no female), else the depth fit
+#   "informative" - the flank-SNP (autosomal informative) ratio first, else the depth fit; Y is not run
+# the flank-SNP ratio is biased by zygosity and ONT SNP error, so "Y" is the default; switch to
+# "informative" to lead with the molecule-method signal instead.
+RATIO_PRIORITY = "Y"
+
+
+@dataclass
+class SampleQC:
+    n_contributors: int
+    n_males: int
+    n_females: int
+    phi: float | None  # major share, None when there's no ratio to give
+    ci: tuple
+    ratio_source: str  # Y / autosomal / balanced / single-source / unsupported
+    y_ratio: float | None
+    informative_ratio: float | None
+    depth_ratio: float | None
+
+
+class AmplificationBaseline:
+    """Expected per-locus share of a run's reads, calibrated once from the single-source samples
+    by calibrate.py.
+
+    Amplification isn't uniform across loci - some markers reproducibly take a much smaller
+    share than others (D22S1045 is always about 5% of the median). So to catch a locus that
+    *failed* to amplify I compare its share in this run against its own calibrated share, not
+    against the other loci.
+    """
+
+    def __init__(self, shares):
+        self.shares = shares  # {locus: expected share of a run's total reads}
+
+    @classmethod
+    def from_tsv(cls, path):
+        shares = {}
+        with open(path) as handle:
+            next(handle)
+            for line in handle:
+                fields = line.rstrip("\n").split("\t")
+                if len(fields) != 2:
+                    continue
+                try:
+                    shares[fields[0]] = float(fields[1])
+                except ValueError:
+                    continue
+        return cls(shares)
+
+    def to_tsv(self, path):
+        with open(path, "w") as out:
+            out.write("locus\texpected_share\n")
+            for locus in sorted(self.shares):
+                out.write(f"{locus}\t{self.shares[locus]:.6f}\n")
+
+    def dropouts(self, sample, min_fraction):
+        """Loci that came in below min_fraction of their own expected share - the amplification
+        failed for them, so they shouldn't be called."""
+        total = sum(sample.depth.values())
+        if total <= 0:
+            return set()
+        failed = set()
+        for locus, depth in sample.depth.items():
+            expected = self.shares.get(locus)
+            if expected is not None and depth / total < min_fraction * expected:
+                failed.add(locus)
+        return failed
+
+
+def qc(sample, model, config, amelogenin=None):
+    # how many real alleles the best-resolved locus of each type shows (peeled, noise-guarded)
+    autosomal_alleles = _count(sample, model, loci.is_autosomal, config.noise)
+    n_males = _count(sample, model, loci.is_y, config.ratio_floor)
+
+    # two diploid people show at most four alleles at a locus, so people = ceil(alleles / 2); more
+    # than four means more than two contributors, which we can't split (caught as unsupported below)
+    n_contributors = max(math.ceil(autosomal_alleles / 2), n_males)
+
+    # sex: two distinct Y alleles are two men, so there's no room for a female; only when the Y
+    # can't prove a second male (<= 1 Y allele) does amelogenin get to flag one
+    female = False
+    if n_males < 2 and amelogenin and sum(amelogenin):
+        female = _male_fraction(amelogenin) < FEMALE_CUTOFF
+    n_females = max(n_contributors - n_males, 1 if female else 0)
+
+    # a ratio only means something for two people - one is a single source, three+ we can't split
+    y = inf = depth = phi = None
+    y_ci, y_n = (0.0, 0.0), 0
+    ci = (0.0, 0.0)
+    source = "single-source" if n_contributors == 1 else "unsupported"
+    if n_contributors == 2:
+        inf = _informative_ratio(sample, model, config)
+        depth = _autosomal_depth_ratio(sample, model, config)
+        # the Y ratio only runs for two men with no female, and only when Y leads (RATIO_PRIORITY)
+        if RATIO_PRIORITY == "Y" and n_males == 2 and n_females == 0:
+            y, y_ci, y_n = _y_ratio(sample, model, config)
+
+        if RATIO_PRIORITY == "informative" and inf is not None:
+            phi, ci, source = inf, (inf, inf), "informative"
+        elif y is not None and y_n >= MIN_Y_LOCI:
+            phi, ci, source = y, y_ci, "Y"
+        elif depth is not None:
+            phi, ci, source = depth, (depth, depth), "autosomal"
+        else:
+            source = "none"
+        # near 1:1 the Y ratio runs high (we always take the taller peak as the major), so use
+        # the depth fit there and just flag it as balanced
+        if phi is not None and abs(phi - 0.5) < BALANCED:
+            phi = depth if depth is not None else phi
+            source = "balanced"
+
+    return SampleQC(n_contributors, n_males, n_females, phi, ci, source, y, inf, depth)
+
+
+def _count(sample, model, keep, floor):
+    # biggest peeled-chromosome count seen at MIN_LOCI_AGREE+ loci, so one noisy locus can't
+    # push the number up by itself
+    seen = Counter()
+    for locus in sample.molecules:
+        if keep(locus):
+            seen[len(call_alleles(sample, locus, model, floor))] += 1
+    good = [n for n, count in seen.items() if count >= MIN_LOCI_AGREE]
+    return max(good) if good else (max(seen) if seen else 0)
+
+
+def _y_ratio(sample, model, config):
+    # Y is haploid, so a locus with two peaks is two men who differ there. take the taller
+    # peak's share, drop outliers with the IQR fence, weight by depth.
+    shares = []
+    for locus in sample.molecules:
+        if not loci.is_y(locus):
+            continue
+        peaks = call_alleles(sample, locus, model, config.ratio_floor)
+        if len(peaks) == 2:
+            tall, short = sorted(peaks, key=lambda a: -a.reads)
+            shares.append((tall.reads / (tall.reads + short.reads), sample.depth[locus]))
+    if not shares:
+        return None, (0.0, 0.0), 0
+    values = sorted(s for s, _ in shares)
+    if len(values) >= 4:
+        q1, q3 = quantiles(values, n=4)[0], quantiles(values, n=4)[2]
+        iqr = q3 - q1
+        shares = [(s, d) for s, d in shares if q1 - 1.5 * iqr <= s <= q3 + 1.5 * iqr]
+    kept = [s for s, _ in shares]
+    phi = sum(s * d for s, d in shares) / sum(d for _, d in shares)
+    margin = 1.96 * pstdev(kept) / len(kept) ** 0.5 if len(kept) > 1 else 0.0
+    return phi, (phi - margin, phi + margin), len(kept)
+
+
+def _informative_ratio(sample, model, config):
+    # the flank-SNP ratio: split a shared allele by its flank SNP and take the leading share.
+    # biased by zygosity and ONT SNP errors, so it's a cross-check by default (RATIO_PRIORITY = "Y").
+    shares = []
+    for locus in sample.molecules:
+        if loci.is_y(locus) or not sample.is_informative(locus):
+            continue
+        depth = sample.depth[locus]
+        by_allele = defaultdict(lambda: defaultdict(float))
+        for (snp, structure, ce), reads in model.resolve(sample.molecules[locus], locus).items():
+            if loci.concrete(snp):
+                by_allele[(structure, ce)][snp] += reads
+        for snp_reads in by_allele.values():
+            if sum(snp_reads.values()) < config.noise * depth:
+                continue
+            top = sorted(snp_reads.values(), reverse=True)
+            if len(top) >= 2 and top[1] >= config.anchor * depth:
+                shares.append(top[0] / (top[0] + top[1]))
+    return median(shares) if shares else None
+
+
+def _autosomal_depth_ratio(sample, model, config):
+    # fallback for when Y can't do it (a female in the mix, or the men share too many alleles).
+    # grid-search phi and let each locus pick its best pair of genotypes. unlike the SNP split
+    # this handles homozygotes, since a homozygote is one allele at phi, not two at phi/2.
+    loci_alleles = []
+    for locus in sample.molecules:
+        if not loci.is_autosomal(locus):
+            continue
+        pooled = defaultdict(float)
+        for a in call_alleles(sample, locus, model, config.noise):
+            pooled[a.ce] += a.reads
+        if len(pooled) >= 2:
+            loci_alleles.append(pooled)
+    if not loci_alleles:
+        return None
+
+    def misfit(phi):
+        total = 0.0
+        for pooled in loci_alleles:
+            alleles = sorted(pooled)
+            depth = sum(pooled.values())
+            obs = {a: pooled[a] / depth for a in pooled}
+            best = None
+            for g1 in combinations_with_replacement(alleles, 2):
+                for g2 in combinations_with_replacement(alleles, 2):
+                    err = sum(
+                        (obs[a] - phi * g1.count(a) / 2 - (1 - phi) * g2.count(a) / 2) ** 2
+                        for a in pooled
+                    )
+                    if best is None or err < best:
+                        best = err
+            total += best
+        return total
+
+    return min((0.50 + 0.005 * i for i in range(101)), key=misfit)
+
+
+def _male_fraction(amelogenin):
+    # each male gives 1 X + 1 Y, each female 2 X + 0 Y, so X:Y = (2 - m):m  ->  m = 2Y / (X + Y)
+    x, y = amelogenin
+    return 2 * y / (x + y)
+
+
+def amelogenin_counts(bam_path):
+    # count reads on the amelogenin X and Y amplicons in the genome bam. the X:Y dosage is what
+    # tells us the sex makeup (each man is 1X + 1Y, each woman 2X + 0Y).
+    try:
+        import pysam
+    except ImportError as missing:
+        raise RuntimeError(
+            f"pysam is needed to read the bam but isn't installed ({missing})"
+        ) from missing
+
+    if not os.path.exists(bam_path):
+        raise RuntimeError(f"bam not found: {bam_path}")
+
+    with pysam.AlignmentFile(bam_path, "rb") as bam:
+        if not bam.has_index():
+            # fetch() needs a .bai index; say so plainly instead of letting pysam throw
+            raise RuntimeError(f"bam has no index; run: samtools index {bam_path}")
+        counts = []
+        for chrom, start, end in (AMELX, AMELY):
+            if chrom not in bam.references:
+                counts.append(0)  # this reference doesn't have the X/Y contig, count it as zero
+                continue
+            n = 0
+            for read in bam.fetch(chrom, start, end):
+                if read.is_secondary or read.is_supplementary:
+                    continue
+                if read.mapping_quality >= AMEL_MIN_MAPQ:
+                    n += 1
+            counts.append(n)
+    return tuple(counts)
+
+
+def qc_from_bam(sample, model, config, bam_path):
+    # read the amelogenin sex dosage off the bam. if that fails (missing index, no pysam, ...)
+    # I don't want to lose the whole run, so I warn and fall back to running without the sex
+    # check - qc() already copes with amelogenin=None.
+    try:
+        amelogenin = amelogenin_counts(bam_path)
+    except (RuntimeError, OSError) as error:
+        print(f"warning: could not read amelogenin from {bam_path}: {error}", file=sys.stderr)
+        print("  carrying on without the sex check", file=sys.stderr)
+        amelogenin = None
+    return qc(sample, model, config, amelogenin=amelogenin)

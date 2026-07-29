@@ -1,0 +1,17 @@
+# data & outputs — never commit
+*.bam
+*.bai
+*.fastq
+*.fastq.gz
+output/
+runs/
+# python
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+*.egg-info/
+build/
+dist/
+# os
+.DS_Store

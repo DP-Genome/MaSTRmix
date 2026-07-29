@@ -1,0 +1,36 @@
+from mixmastr.io import Sample
+from mixmastr.peaks import call_alleles
+from mixmastr.stutter import LocusStutter, StutterModel
+
+
+def model():
+    return StutterModel({"TEST": LocusStutter(0.10, 0.05, 0.0, 0.0, 9)})
+
+
+def sample_with(molecules, depth):
+    return Sample("test", {"TEST": molecules}, {"TEST": depth}, set())
+
+
+def test_call_alleles_keeps_peaks_above_the_floor():
+    molecules = [
+        ("A", "Simple", 15.0, 700),  # major
+        ("A", "Simple", 14.0, 70),  # major back stutter, peeled away
+        ("T", "Simple", 12.0, 250),  # minor, its own SNP branch
+    ]
+    sample = sample_with(molecules, 1020)
+    called = {(a.snp, a.ce) for a in call_alleles(sample, "TEST", model(), 0.10)}
+    assert ("A", 15.0) in called
+    assert ("T", 12.0) in called
+    assert ("A", 14.0) not in called
+
+
+def test_floor_sets_how_deep_the_minor_is_reached():
+    molecules = [
+        ("A", "Simple", 15.0, 900),
+        ("T", "Simple", 12.0, 50),  # 5% minor
+    ]
+    sample = sample_with(molecules, 950)
+    strict = {(a.snp, a.ce) for a in call_alleles(sample, "TEST", model(), 0.10)}
+    loose = {(a.snp, a.ce) for a in call_alleles(sample, "TEST", model(), 0.05)}
+    assert ("T", 12.0) not in strict
+    assert ("T", 12.0) in loose

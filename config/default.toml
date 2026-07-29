@@ -1,0 +1,10 @@
+# pipeline thresholds. these are the defaults; override them with --config if needed.
+
+noise = 0.10        # a peak must hold at least this share of a locus's depth
+ratio_floor = 0.10  # mixture ratio is read only off peaks above this share
+anchor = 0.02       # a concrete-SNP allele is trusted this low at an informative locus
+min_minor = 0.05    # min minor-base fraction for a SNP to be informative
+min_maf = 0.05      # panel MAF floor for flank SNPs
+min_baseq = 0       # skip SNP bases below this Phred quality
+threads = 16        # minimap2 / samtools threads
+min_amplification = 0.20  # drop a locus that amplified below this share of its own expected level
