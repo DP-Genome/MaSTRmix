@@ -105,6 +105,29 @@ def possibilities(sample, model, phi, major, n_males=2, n_females=0):
     return result
 
 
+def assignments(sample, model, phi, n_males=2, n_females=0):
+    """Which molecule each called allele came from: {locus: [(contributor, identity, share)]}.
+
+    Same split _call_locus makes, but keeping the whole identity instead of just the CE.
+    """
+    phi = _clamp(phi)
+    result = {}
+    for locus in sample.molecules:
+        candidates = candidate_alleles(sample, model, locus)
+        ploidies = _ploidy_options(locus, n_males, n_females)
+        if not candidates or not ploidies:
+            continue
+        _best, major_slots, minor_slots = _best_split(candidates, ploidies, phi)
+        rows = []
+        for who, slots in (("major", major_slots), ("minor", minor_slots)):
+            for k in slots:
+                identity, share = candidates[k]
+                rows.append((who, identity, share))
+        if rows:
+            result[locus] = rows
+    return result
+
+
 def _clamp(phi):
     # if the ratio estimate failed upstream, assume a balanced mix so we still produce something;
     # keep it off the 0/1 edges so a chromosome copy never has zero or negative expected depth

@@ -15,7 +15,7 @@ from pathlib import Path
 from mixmastr import __version__
 from mixmastr.axes import AXIS_HEADER, axis_table
 from mixmastr.config import Config
-from mixmastr.deconvolve import deconvolve, possibilities
+from mixmastr.deconvolve import assignments, deconvolve, possibilities
 from mixmastr.io import Sample
 from mixmastr.qc import AmplificationBaseline, qc_from_bam
 from mixmastr.stages.classify import classify
@@ -109,6 +109,20 @@ def write_possibilities(path, rows_by_locus):
                     values = genotype if len(genotype) == 2 else genotype * 2
                     pair = (f"{values[0]:g}", f"{values[1]:g}")
                 out.write(f"{locus}\t{contributor}\t{pair[0]}\t{pair[1]}\t{reason}\n")
+
+
+def write_assignments(path, rows_by_locus, major_method, minor_method):
+    # which molecule each called allele came from. the profile carries only CE, so this is the
+    # one place a reader can see whether a locus was separated by flank snp, by block structure
+    # or by depth alone.
+    with open(path, "w") as out:
+        out.write("locus\tcontributor\tCE\tsnp_haplotype\tstructure_class\tmotif\tshare\tmethod\n")
+        for locus in sorted(rows_by_locus):
+            for who, (snp, klass, allele, ce), share in rows_by_locus[locus]:
+                state = (major_method if who == "major" else minor_method).get(locus, "resolved")
+                out.write(
+                    f"{locus}\t{who}\t{ce:g}\t{snp}\t{klass}\t{allele}\t{share:.4f}\t{state}\n"
+                )
 
 
 def write_locus_status(path, status):
@@ -345,6 +359,12 @@ def main():
     write_profile(out_dir / "major_profile.tsv", major, major_method)
     write_profile(out_dir / "minor_profile.tsv", minor, minor_method)
     write_possibilities(out_dir / "possibilities.tsv", alternatives)
+    write_assignments(
+        out_dir / "assignments.tsv",
+        assignments(sample, model, result.phi, result.n_males, result.n_females),
+        major_method,
+        minor_method,
+    )
     for locus in major:
         status.append(
             (locus, "called", f"major {major_method[locus]}, minor {minor_method[locus]}")
@@ -358,6 +378,7 @@ def main():
     print(f"\nprofiles -> {out_dir}/major_profile.tsv, minor_profile.tsv")
     print(f"unresolved calls: {unresolved_major} major, {unresolved_minor} minor")
     print(f"{len(alternatives)} loci with alternatives -> possibilities.tsv")
+    print(f"per-allele molecule identities -> {out_dir}/assignments.tsv")
     print("per-locus status -> locus_status.tsv, provenance -> run_manifest.json")
     return EXIT_OK
 

@@ -2,7 +2,13 @@
 into one."""
 
 from mixmastr.io import Sample
-from mixmastr.run import drop_uncalibrated, write_locus_status, write_possibilities, write_profile
+from mixmastr.run import (
+    drop_uncalibrated,
+    write_assignments,
+    write_locus_status,
+    write_possibilities,
+    write_profile,
+)
 from mixmastr.stutter import LocusStutter, StutterModel
 
 
@@ -86,3 +92,24 @@ def test_locus_status_covers_every_outcome(tmp_path):
     lines = read(path)
     assert lines[0] == "locus\tstatus\tdetail"
     assert [line.split("\t")[0] for line in lines[1:]] == ["AUT0", "AUT1", "D3S1358"]
+
+
+def test_assignments_record_the_molecule_behind_each_called_allele(tmp_path):
+    # the identity has to survive into the file, not just the CE
+    path = tmp_path / "assignments.tsv"
+    write_assignments(
+        path,
+        {
+            "VWA": [
+                ("major", ("AACT", "AGATn", "[AGAT]16", 16.0), 0.4467),
+                ("minor", ("GTTC", "TGGAn", "[TGGA]14", 14.0), 0.0932),
+            ]
+        },
+        {"VWA": "resolved"},
+        {"VWA": "unresolved"},
+    )
+    assert read(path) == [
+        "locus\tcontributor\tCE\tsnp_haplotype\tstructure_class\tmotif\tshare\tmethod",
+        "VWA\tmajor\t16\tAACT\tAGATn\t[AGAT]16\t0.4467\tresolved",
+        "VWA\tminor\t14\tGTTC\tTGGAn\t[TGGA]14\t0.0932\tunresolved",
+    ]
