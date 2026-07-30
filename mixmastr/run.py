@@ -48,7 +48,16 @@ def run_pipeline(mix, mixture_dir, assets, config):
     snp_rows = flank_snps(f"{mixture_dir}/genome.bam", panel, f"{assets}/database/DB.bed", config)
     join_rows = join(classify_rows, snp_rows)
     pattern_rows, legend_rows = patterns(join_rows, panel)
-    molecule_rows, informative_rows = phasing(pattern_rows, legend_rows, config)
+    molecule_rows, informative_rows, ambiguous = phasing(pattern_rows, legend_rows, config)
+    # phasing drops a read it can't pin to one haplotype. record how many and where, so the
+    # loss shows up in locus_status.tsv rather than only in the depth.
+    for locus, n in sorted(ambiguous.items()):
+        status.append((locus, "ambiguous_reads_dropped", f"{n} reads, flank haplotype not pinned"))
+    if ambiguous:
+        print(
+            f"{sum(ambiguous.values())} reads dropped as ambiguous over "
+            f"{len(ambiguous)} loci: {sorted(ambiguous)}"
+        )
     return molecule_rows, informative_rows, status, axis_rows
 
 
