@@ -86,7 +86,12 @@ def unit_lengths(loci_dir):
     """{locus: repeat unit length in bp}, read off the catalogue motifs.
 
     A locus can spell more than one unit - D12S391 has AGAT and AGAC - but they are the same
-    length, so the modal length over every repeating block is the locus's unit.
+    length, so each allele votes once and the locus takes the modal vote.
+
+    The vote is the unit of the block holding that allele's longest run. Counting every repeating
+    block instead made DYS19 a dinucleotide: it carries three short [TA] blocks against two [TCTA]
+    ones, so the pairs outvoted the repeat the locus is actually named for, and it ended up in a
+    group of its own.
     """
     lengths = {}
     for path in sorted(glob.glob(f"{loci_dir}/*_Structure_Variant.tsv")):
@@ -97,8 +102,8 @@ def unit_lengths(loci_dir):
                 continue
             blocks = motif.parse(fields[1])
             if blocks:
-                # a block that appears once is punctuation, not the repeat being counted
-                seen += [len(unit) for unit, count in blocks if count > 1]
+                longest = max(count for _unit, count in blocks)
+                seen.append(len(next(unit for unit, count in blocks if count == longest)))
         if seen:
             lengths[Path(path).name.replace("_Structure_Variant.tsv", "")] = statistics.mode(seen)
     return lengths
