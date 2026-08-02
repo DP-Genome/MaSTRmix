@@ -4,6 +4,14 @@ on:
   push:
   pull_request:
 
+# a second push supersedes the first, so stop finishing a run nobody is going to read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -12,7 +20,15 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+          cache: pip
+          cache-dependency-path: pyproject.toml
       - run: pip install -e ".[dev]"
       - run: ruff check mixmastr tests
       - run: ruff format --check mixmastr tests
+      # the runner has no samtools or minimap2, which is deliberate: the suite has to stand on
+      # its own. classify checks for both before doing anything, so a test that reaches it has
+      # to say they are there rather than rely on the machine.
       - run: pytest -q
+      # the console script is declared in pyproject and nothing else here would notice if it
+      # stopped resolving or an import broke on a clean install
+      - run: mixmastr --help
