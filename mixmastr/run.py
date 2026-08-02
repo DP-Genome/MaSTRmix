@@ -1,7 +1,7 @@
 """Driver for one mixture: run the five stages (reads -> molecules.tsv), then work out how
 many people are in the sample, the mixture ratio, and finally the two profiles.
 
-Run it like:  python -m mixmastr.run C1_P3 --mixtures ../MixMight/assets/mixtures
+Run it like:  mixmastr C1_P3 --mixtures /path/to/mixtures
 """
 
 import argparse
@@ -241,7 +241,7 @@ def main():
     parser.add_argument("mixture", help="mixture name, e.g. C1_P3")
     parser.add_argument(
         "--mixtures",
-        default="../MixMight/assets/mixtures",
+        required=True,
         help="dir holding <mixture>/iso and <mixture>/genome.bam",
     )
     parser.add_argument("--assets", default="assets", help="reference assets dir")
