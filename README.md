@@ -119,15 +119,22 @@ flat 10 percent share floor rather than a test against the stutter-and-error nul
 depth. At the 1:9 mixture the minor sits at 0.04 of D13S317 and the two-person conclusion rests on
 the Y loci, where it reaches 0.10 to 0.19. A male-and-female 1:9 has no Y to fall back on.
 
-**Calibration is measured on the people being scored, though it survives being held out.** By
-default stutter and amplification come from all three reference samples, two of which are the
-mixture contributors. `--samples NISTC` calibrates on the third alone, whose DNA is in none of the
-mixtures, and the tables then transfer: over the three skewed mixtures, on the 78 locus and
-contributor slots both calibrations can call, the major is identical at 113 correct and 4 wrong,
-and the minor moves by one, 80 to 79. Three of the 78 slots disagree at all and none of them
-becomes a wrong call. What an independent calibration costs is coverage rather than accuracy -
-NISTC is homozygous or adjacent-heterozygous at D21S11, D5S818 and PENTAE, so one sample cannot
-calibrate them and 42 loci become 39. See results/heldout_validation.tsv.
+**Calibration defaults to the people being scored, but holding them out changes nothing
+measurable.** Stutter and amplification come from all three reference samples unless `--samples`
+says otherwise, and two of those three are the mixture contributors. Every subset was tried: all
+three, each pair, and each sample alone. Scored over the 62 locus and contributor slots every
+calibration can call, across the three skewed mixtures, the major contributor comes out identical
+in all seven at 92 correct and 1 wrong, and the minor spans 68 to 71 correct, a spread of three
+slots. NISTC alone, whose DNA is in none of the mixtures, gives 69, the middle of that range, with
+fewer wrong calls than two of the calibrations that contain both contributors. Grouped by how much
+contributor DNA went in, minor correct averages 69.0 with none, 69.5 with one and 69.5 with both.
+
+So there is no in-sample advantage to find here, on three reference samples and one pair of
+contributors. What does cost something is calibrating on a single person: either pair containing
+NISTC measures all 42 loci, but one sample manages 35 to 39, and which loci are lost depends on
+who it is. The samples are complementary rather than interchangeable - NISTC is the only one that
+can measure D19S433, D3S1358 and D8S1179, and it is the only one that cannot measure D21S11,
+D5S818 or PENTAE. See results/leave_one_out.tsv.
 
 `n_obs` counts libraries rather than people, three samples over nine barcodes,
 so the spread it reports is mostly replicate noise. Nothing records which basecaller produced the
