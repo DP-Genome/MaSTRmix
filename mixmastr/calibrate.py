@@ -33,19 +33,29 @@ MIN_GAP = 2
 
 
 def calibrate(
-    single_source_path, stutter_out, amplification_out, truth_dir="assets/truth", min_gap=MIN_GAP
+    single_source_path,
+    stutter_out,
+    amplification_out,
+    truth_dir="assets/truth",
+    min_gap=MIN_GAP,
+    samples=None,
 ):
     """Calibrate both reference tables from one single-source table and write them out.
-    Returns (n_stutter_loci, n_amplification_loci) so callers can report what was built."""
+    Returns (n_stutter_loci, n_amplification_loci) so callers can report what was built.
+
+    `samples` restricts which reference profiles are used. Left alone it uses every profile in the
+    truth dir. Naming a subset is how you calibrate on people who are not in the mixture you then
+    score, which is the only way to find out whether the numbers transfer.
+    """
     # load the read-count histograms once and hand them to both calibrations
     histograms = _load_histograms(single_source_path)
-    profiles = _load_profiles(truth_dir)
+    profiles = _load_profiles(truth_dir, samples)
     barcodes = _match_barcodes(histograms, profiles)
 
     stutter = _calibrate_stutter(histograms, profiles, barcodes, min_gap)
     stutter.to_tsv(stutter_out)
 
-    amplification = _calibrate_amplification(histograms)
+    amplification = _calibrate_amplification(histograms, barcodes)
     amplification.to_tsv(amplification_out)
 
     return len(stutter.ratios), len(amplification.shares)
@@ -109,12 +119,19 @@ def _parents(genotype, locus, min_gap):
     return [a, b] if abs(a - b) >= min_gap else []
 
 
-def _calibrate_amplification(histograms):
+def _calibrate_amplification(histograms, barcodes=None):
     """Measure each locus's expected share of a run's reads from the single-source histograms, as
-    the interquartile mean across barcodes, and return an AmplificationBaseline."""
+    the interquartile mean across barcodes, and return an AmplificationBaseline.
+
+    `barcodes` limits it to the ones that matched a profile being calibrated on. It has to follow
+    the same restriction the stutter does: holding a person out of the stutter while still reading
+    their libraries here would leave the calibration partly measured on the people being scored.
+    """
     per_locus = defaultdict(float)
     per_barcode = defaultdict(float)
     for (barcode, locus), histogram in histograms.items():
+        if barcodes is not None and barcode not in barcodes:
+            continue
         reads = sum(histogram.values())
         per_locus[(barcode, locus)] += reads
         per_barcode[barcode] += reads
@@ -139,13 +156,23 @@ def _interquartile_mean(values):
     return fmean(trimmed) if trimmed else fmean(values)
 
 
-def _load_profiles(truth_dir):
-    """{sample: {LOCUS: [a1, a2]}} for every per-sample profile beside the combined one."""
-    return {
+def _load_profiles(truth_dir, samples=None):
+    """{sample: {LOCUS: [a1, a2]}} for every per-sample profile beside the combined one.
+
+    `samples` keeps only the named ones. A barcode is matched to a profile by agreement, so
+    dropping a profile here drops that person's barcodes from the calibration too - naming a
+    subset is all it takes to hold the rest out.
+    """
+    wanted = set(samples) if samples else None
+    profiles = {
         path.stem: load_truth(path)
         for path in sorted(Path(truth_dir).glob("*.tsv"))
-        if path.name != COMBINED
+        if path.name != COMBINED and (wanted is None or path.stem in wanted)
     }
+    missing = sorted(wanted - set(profiles)) if wanted else []
+    if missing:
+        raise ValueError(f"no truth profile in {truth_dir} for {missing}")
+    return profiles
 
 
 def _match_barcodes(histograms, profiles):
@@ -222,6 +249,11 @@ def main():
         default=MIN_GAP,
         help="min repeats between two heterozygous alleles to measure either",
     )
+    parser.add_argument(
+        "--samples",
+        help="comma-separated reference samples to calibrate on; default is all of them. "
+        "name a subset to hold the others out",
+    )
     args = parser.parse_args()
 
     source = Path(args.single_source)
@@ -229,9 +261,12 @@ def main():
         print(f"single-source table not found: {source}", file=sys.stderr)
         sys.exit(1)
 
+    samples = [s.strip() for s in args.samples.split(",")] if args.samples else None
     n_stutter, n_amp = calibrate(
-        source, args.stutter_out, args.amplification_out, args.truth, args.min_gap
+        source, args.stutter_out, args.amplification_out, args.truth, args.min_gap, samples
     )
+    if samples:
+        print(f"calibrated on {', '.join(samples)} only")
     print(f"stutter ratios for {n_stutter} loci -> {args.stutter_out}")
     print(f"amplification shares for {n_amp} loci -> {args.amplification_out}")
 

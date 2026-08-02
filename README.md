@@ -119,9 +119,17 @@ flat 10 percent share floor rather than a test against the stutter-and-error nul
 depth. At the 1:9 mixture the minor sits at 0.04 of D13S317 and the two-person conclusion rests on
 the Y loci, where it reaches 0.10 to 0.19. A male-and-female 1:9 has no Y to fall back on.
 
-**Calibration is not independent of evaluation.** Stutter and amplification are measured on the
-same reference samples the tool is then scored against, so the numbers reported here are not a
-held-out estimate. `n_obs` counts libraries rather than people, three samples over nine barcodes,
+**Calibration is measured on the people being scored, though it survives being held out.** By
+default stutter and amplification come from all three reference samples, two of which are the
+mixture contributors. `--samples NISTC` calibrates on the third alone, whose DNA is in none of the
+mixtures, and the tables then transfer: over the three skewed mixtures, on the 78 locus and
+contributor slots both calibrations can call, the major is identical at 113 correct and 4 wrong,
+and the minor moves by one, 80 to 79. Three of the 78 slots disagree at all and none of them
+becomes a wrong call. What an independent calibration costs is coverage rather than accuracy -
+NISTC is homozygous or adjacent-heterozygous at D21S11, D5S818 and PENTAE, so one sample cannot
+calibrate them and 42 loci become 39. See results/heldout_validation.tsv.
+
+`n_obs` counts libraries rather than people, three samples over nine barcodes,
 so the spread it reports is mostly replicate noise. Nothing records which basecaller produced the
 calibration data, and stutter is known to move with it.
 
