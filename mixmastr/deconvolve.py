@@ -115,6 +115,32 @@ def assignments(sample, model, config, phi, n_males=2, n_females=0):
     return result
 
 
+def called_identities(sample, model, config, phi, n_males=2, n_females=0):
+    """{locus: {"major": [(snp, structure, ce), ...], "minor": [...]}}, in the profile's order.
+
+    The profile writes CE lengths, and a length is the one axis a length-only tool would also
+    have. This is what the length was called from: the flank haplotype and the block counts of
+    the atom each chromosome copy was matched to. Entry n lines up with allele n in the profile,
+    because both sort the copies by CE.
+    """
+    phi = _clamp(phi)
+    result = {}
+    for locus in sample.molecules:
+        candidates = candidate_alleles(sample, model, config, locus)
+        ploidies = _ploidy_options(locus, n_males, n_females)
+        if not candidates or not ploidies:
+            continue
+        _best, major_slots, minor_slots = _best_split(candidates, ploidies, phi)
+        entry = {}
+        for who, slots in (("major", major_slots), ("minor", minor_slots)):
+            ordered = sorted(slots, key=lambda k: candidates[k][0][3])
+            entry[who] = [
+                (candidates[k][0][0], candidates[k][0][2], candidates[k][0][3]) for k in ordered
+            ]
+        result[locus] = entry
+    return result
+
+
 def _clamp(phi):
     # if the ratio estimate failed upstream, assume a balanced mix so we still produce something;
     # keep it off the 0/1 edges so a chromosome copy never has zero or negative expected depth

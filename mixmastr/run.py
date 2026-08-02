@@ -15,7 +15,7 @@ from pathlib import Path
 from mixmastr import __version__
 from mixmastr.axes import AXIS_HEADER, axis_table
 from mixmastr.config import Config
-from mixmastr.deconvolve import assignments, deconvolve, possibilities
+from mixmastr.deconvolve import assignments, called_identities, deconvolve, possibilities
 from mixmastr.io import Sample
 from mixmastr.qc import AmplificationBaseline, qc_from_bam
 from mixmastr.stages.classify import classify
@@ -79,32 +79,59 @@ def write_peeled(path, sample, model):
                 out.write(f"{locus}\t{snp}\t{klass}\t{allele}\t{ce:g}\t{reads:g}\n")
 
 
-def write_profile(path, profile, method=None):
+IDENTITY_COLUMNS = ["haplotype1", "haplotype2", "structure1", "structure2"]
+
+
+def write_profile(path, profile, method=None, identities=None):
     """One line per locus, with the call status as a fourth column.
 
     An unresolved locus gets "." for its alleles. the fit does pick a best split there, but only
     by breaking a tie on loop order, and writing that number in the allele column makes a guess
     look like a call to anything that doesn't read the status. what it was choosing between goes
     to possibilities.tsv instead.
+
+    Pass `identities` and the flank haplotype and block counts each allele was called from get
+    four more columns after the status. A length on its own is what a length-only tool would
+    report too, so without them the profile doesn't show which axis did the separating. They go
+    on the end so the first four columns stay where they were.
     """
     with open(path, "w") as out:
-        header = "locus\tallele1\tallele2"
+        header = ["locus", "allele1", "allele2"]
         if method is not None:
-            header += "\tmethod"
-        out.write(header + "\n")
+            header.append("method")
+        if identities is not None:
+            header += IDENTITY_COLUMNS
+        out.write("\t".join(header) + "\n")
         for locus in sorted(profile):
             alleles = profile[locus]
             state = method.get(locus, "resolved") if method is not None else "resolved"
             if state != "resolved" or not alleles:
                 shown = (".", ".")
+                called = False
             else:
                 if len(alleles) == 1:
                     alleles = alleles * 2  # homozygous, write the allele twice
                 shown = (f"{alleles[0]:g}", f"{alleles[1]:g}")
-            line = f"{locus}\t{shown[0]}\t{shown[1]}"
+                called = True
+            row = [locus, shown[0], shown[1]]
             if method is not None:
-                line += f"\t{state}"
-            out.write(line + "\n")
+                row.append(state)
+            if identities is not None:
+                row += _identity_fields(identities.get(locus), called)
+            out.write("\t".join(row) + "\n")
+
+
+def _identity_fields(copies, called):
+    """haplotype1, haplotype2, structure1, structure2 for one profile line.
+
+    A locus the fit didn't call gets "." in all four, the same as its allele columns. One copy is
+    written twice, the way the allele columns already write a homozygote and a haploid Y call.
+    """
+    if not called or not copies:
+        return ["."] * len(IDENTITY_COLUMNS)
+    if len(copies) == 1:
+        copies = copies * 2
+    return [copies[0][0], copies[1][0], copies[0][1], copies[1][1]]
 
 
 def write_possibilities(path, rows_by_locus):
@@ -370,8 +397,19 @@ def main():
         sample, model, config, result.phi, major, result.n_males, result.n_females
     )
 
-    write_profile(out_dir / "major_profile.tsv", major, major_method)
-    write_profile(out_dir / "minor_profile.tsv", minor, minor_method)
+    identities = called_identities(
+        sample, model, config, result.phi, result.n_males, result.n_females
+    )
+    for who, profile, method in (
+        ("major", major, major_method),
+        ("minor", minor, minor_method),
+    ):
+        write_profile(
+            out_dir / f"{who}_profile.tsv",
+            profile,
+            method,
+            {locus: entry[who] for locus, entry in identities.items()},
+        )
     write_possibilities(out_dir / "possibilities.tsv", alternatives)
     write_assignments(
         out_dir / "assignments.tsv",
