@@ -1,24 +1,24 @@
-Locus	Full_Motif	CE	STRUCTURE_TYPE	Annotation
-D2S441	[TCTA]8	8	Simple	.
-D2S441	[TCTA]9	9	Simple	.
-D2S441	[A]1_[TCTA]9	9.1	A_prefix	.
-D2S441	[TCTA]8_[TCTG]1_[TCTA]1	10	TCTG_interruption	.
-D2S441	[TCTA]10	10	Simple	.
-D2S441	[TCTA]9_[TCTG]1_[TCTA]1	11	TCTG_interruption	.
-D2S441	[TCTA]11	11	Simple	.
-D2S441	[TCTA]4_[TCA]1_[TCTA]7	11.3	TCA_interruption	.
-D2S441	[TCTA]3_[TCA]1_[TCTA]8	11.3	TCA_interruption	.
-D2S441	[TCTA]12	12	Simple	.
-D2S441	[TCTA]10_[TCTG]1_[TCTA]1	12	TCTG_interruption	.
-D2S441	[TCTA]9_[TTTA]1_[TCTA]2	12	TTTA_interruption	.
-D2S441	[TCTA]4_[TCA]1_[TCTA]8	12.3	TCA_interruption	.
-D2S441	[TCTA]10_[TTTA]1_[TCTA]2	13	TTTA_interruption	.
-D2S441	[TCTA]13	13	Simple	.
-D2S441	[TCTA]11_[TCTG]1_[TCTA]1	13	TCTG_interruption	.
-D2S441	[TCTA]3_[TCA]1_[TCTA]10	13.3	TCA_interruption	.
-D2S441	[TCTA]4_[TCA]1_[TCTA]6_[TTTA]1_[TCTA]2	13.3	TCA_interruption	TTTA_interruption
-D2S441	[TCTA]11_[TTTA]1_[TCTA]2	14	TTTA_interruption	.
-D2S441	[TCTA]3_[TCA]1_[TCTA]11	14.3	TCA_interruption	.
-D2S441	[TCTA]12_[TTTA]1_[TCTA]2	15	TTTA_interruption	.
-D2S441	[TCTA]13_[TTTA]1_[TCTA]2	16	TTTA_interruption	.
-D2S441	[TCTA]14_[TTTA]1_[TCTA]2	17	TTTA_interruption	.
+Locus	Full_Motif	CE	STRUCTURE_TYPE	Annotation	LUS
+D2S441	[TCTA]8	8	Simple	.	8
+D2S441	[TCTA]9	9	Simple	.	9
+D2S441	[A]1_[TCTA]9	9.1	A_prefix	.	9
+D2S441	[TCTA]8_[TCTG]1_[TCTA]1	10	TCTG_interruption	.	8
+D2S441	[TCTA]10	10	Simple	.	10
+D2S441	[TCTA]9_[TCTG]1_[TCTA]1	11	TCTG_interruption	.	9
+D2S441	[TCTA]11	11	Simple	.	11
+D2S441	[TCTA]4_[TCA]1_[TCTA]7	11.3	TCA_interruption	.	7
+D2S441	[TCTA]3_[TCA]1_[TCTA]8	11.3	TCA_interruption	.	8
+D2S441	[TCTA]12	12	Simple	.	12
+D2S441	[TCTA]10_[TCTG]1_[TCTA]1	12	TCTG_interruption	.	10
+D2S441	[TCTA]9_[TTTA]1_[TCTA]2	12	TTTA_interruption	.	9
+D2S441	[TCTA]4_[TCA]1_[TCTA]8	12.3	TCA_interruption	.	8
+D2S441	[TCTA]10_[TTTA]1_[TCTA]2	13	TTTA_interruption	.	10
+D2S441	[TCTA]13	13	Simple	.	13
+D2S441	[TCTA]11_[TCTG]1_[TCTA]1	13	TCTG_interruption	.	11
+D2S441	[TCTA]3_[TCA]1_[TCTA]10	13.3	TCA_interruption	.	10
+D2S441	[TCTA]4_[TCA]1_[TCTA]6_[TTTA]1_[TCTA]2	13.3	TCA_interruption	TTTA_interruption	6
+D2S441	[TCTA]11_[TTTA]1_[TCTA]2	14	TTTA_interruption	.	11
+D2S441	[TCTA]3_[TCA]1_[TCTA]11	14.3	TCA_interruption	.	11
+D2S441	[TCTA]12_[TTTA]1_[TCTA]2	15	TTTA_interruption	.	12
+D2S441	[TCTA]13_[TTTA]1_[TCTA]2	16	TTTA_interruption	.	13
+D2S441	[TCTA]14_[TTTA]1_[TCTA]2	17	TTTA_interruption	.	14

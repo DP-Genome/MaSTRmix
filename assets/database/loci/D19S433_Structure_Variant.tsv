@@ -1,24 +1,24 @@
-Locus	Full_Motif	CE	STRUCTURE_TYPE	Annotation
-D19S433	[CCTT]7_[ccta]1_[CCTT]1_[cttt]1_[CCTT]1	9	Simple	.
-D19S433	[CCTT]8_[ccta]1_[CCTT]1_[cttt]1_[CCTT]1	10	Simple	.
-D19S433	[CCTT]9_[ccta]1_[CCTT]1_[cttt]1_[CCTT]1	11	Simple	.
-D19S433	[CCTT]10_[ccta]1_[CCTT]1_[cttt]1_[CCTT]1	12	Simple	.
-D19S433	[CCTT]11_[ccta]1_[CCTT]1_[tt]1_[CCTT]1	12.2	tt_tail	.
-D19S433	[CCTT]4_[CCCT]1_[CCTT]6_[ccta]1_[CCTT]1_[tt]1_[CCTT]1	12.2	CCCT_interruption	tt_tail
-D19S433	[CCTT]11_[ccta]1_[CCTT]1_[cttt]1_[CCTT]1	13	Simple	.
-D19S433	[CCTT]11_[cctt]1_[CCTT]1_[cttt]1_[CCTT]1	13	cctt_interruption	.
-D19S433	[CCTT]12_[ccta]1_[CCTT]1_[cttt]1_[CCTT]1	13.2	Uncategorized	.
-D19S433	[CCTT]12_[ccta]1_[CCTT]1_[tt]1_[CCTT]1	13.2	tt_tail	.
-D19S433	[CCTT]12_[ccta]1_[CCTT]1_[cttt]1_[CCTT]1	14	Simple	.
-D19S433	[CCTT]12_[cctt]1_[CCTT]1_[cttt]1_[CCTT]1	14	cctt_interruption	.
-D19S433	[CCTT]9_[TCTT]1_[CCTT]2_[ccta]1_[CCTT]1_[cttt]1_[CCTT]1	14	TCTT_interruption	.
-D19S433	[CCTT]13_[ccta]1_[CCTT]1_[tt]1_[CCTT]1	14.2	tt_tail	.
-D19S433	[CCTT]13_[ccta]1_[CCTT]1_[cttt]1_[CCTT]1	15	Simple	.
-D19S433	[CCTT]13_[cctg]1_[CCTT]1_[cttt]1_[CCTT]1	15	cctg_interruption	.
-D19S433	[CCTT]14_[ccta]1_[CCTT]1_[tt]1_[CCTT]1	15.2	tt_tail	.
-D19S433	[CCTT]14_[ccta]1_[CCTT]1_[cttt]1_[CCTT]1	16	Simple	.
-D19S433	[CCTT]15_[ccta]1_[CCTT]1_[tt]1_[CCTT]1	16.2	tt_tail	.
-D19S433	[CCTT]15_[ccta]1_[CCTT]1_[cttt]1_[CCTT]1	17	Simple	.
-D19S433	[CCTT]16_[ccta]1_[CCTT]1_[tt]1_[CCTT]1	17.2	tt_tail	.
-D19S433	[CCTT]15_[CTTT]1_[ccta]1_[CCTT]1_[tt]1_[CCTT]1	17.2	CTTT_interruption	tt_tail
-D19S433	[CCTT]17_[ccta]1_[CCTT]1_[tt]1_[CCTT]1	18.2	tt_tail	.
+Locus	Full_Motif	CE	STRUCTURE_TYPE	Annotation	LUS
+D19S433	[CCTT]7_[ccta]1_[CCTT]1_[cttt]1_[CCTT]1	9	Simple	.	7
+D19S433	[CCTT]8_[ccta]1_[CCTT]1_[cttt]1_[CCTT]1	10	Simple	.	8
+D19S433	[CCTT]9_[ccta]1_[CCTT]1_[cttt]1_[CCTT]1	11	Simple	.	9
+D19S433	[CCTT]10_[ccta]1_[CCTT]1_[cttt]1_[CCTT]1	12	Simple	.	10
+D19S433	[CCTT]11_[ccta]1_[CCTT]1_[tt]1_[CCTT]1	12.2	tt_tail	.	11
+D19S433	[CCTT]4_[CCCT]1_[CCTT]6_[ccta]1_[CCTT]1_[tt]1_[CCTT]1	12.2	CCCT_interruption	tt_tail	6
+D19S433	[CCTT]11_[ccta]1_[CCTT]1_[cttt]1_[CCTT]1	13	Simple	.	11
+D19S433	[CCTT]11_[cctt]1_[CCTT]1_[cttt]1_[CCTT]1	13	cctt_interruption	.	11
+D19S433	[CCTT]12_[ccta]1_[CCTT]1_[cttt]1_[CCTT]1	13.2	Uncategorized	.	12
+D19S433	[CCTT]12_[ccta]1_[CCTT]1_[tt]1_[CCTT]1	13.2	tt_tail	.	12
+D19S433	[CCTT]12_[ccta]1_[CCTT]1_[cttt]1_[CCTT]1	14	Simple	.	12
+D19S433	[CCTT]12_[cctt]1_[CCTT]1_[cttt]1_[CCTT]1	14	cctt_interruption	.	12
+D19S433	[CCTT]9_[TCTT]1_[CCTT]2_[ccta]1_[CCTT]1_[cttt]1_[CCTT]1	14	TCTT_interruption	.	9
+D19S433	[CCTT]13_[ccta]1_[CCTT]1_[tt]1_[CCTT]1	14.2	tt_tail	.	13
+D19S433	[CCTT]13_[ccta]1_[CCTT]1_[cttt]1_[CCTT]1	15	Simple	.	13
+D19S433	[CCTT]13_[cctg]1_[CCTT]1_[cttt]1_[CCTT]1	15	cctg_interruption	.	13
+D19S433	[CCTT]14_[ccta]1_[CCTT]1_[tt]1_[CCTT]1	15.2	tt_tail	.	14
+D19S433	[CCTT]14_[ccta]1_[CCTT]1_[cttt]1_[CCTT]1	16	Simple	.	14
+D19S433	[CCTT]15_[ccta]1_[CCTT]1_[tt]1_[CCTT]1	16.2	tt_tail	.	15
+D19S433	[CCTT]15_[ccta]1_[CCTT]1_[cttt]1_[CCTT]1	17	Simple	.	15
+D19S433	[CCTT]16_[ccta]1_[CCTT]1_[tt]1_[CCTT]1	17.2	tt_tail	.	16
+D19S433	[CCTT]15_[CTTT]1_[ccta]1_[CCTT]1_[tt]1_[CCTT]1	17.2	CTTT_interruption	tt_tail	15
+D19S433	[CCTT]17_[ccta]1_[CCTT]1_[tt]1_[CCTT]1	18.2	tt_tail	.	17

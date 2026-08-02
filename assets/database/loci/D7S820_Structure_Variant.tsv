@@ -1,12 +1,12 @@
-Locus	Full_Motif	CE	STRUCTURE_TYPE	Annotation
-D7S820	[TATC]6	6	Simple	.
-D7S820	[TATC]7	7	Simple	.
-D7S820	[TATC]8	8	Simple	.
-D7S820	[TATC]9	9	Simple	.
-D7S820	[TATC]10	10	Simple	.
-D7S820	[TATC]9_[TATT]1	10	Terminal_TATT	.
-D7S820	[TATC]11	11	Simple	.
-D7S820	[TATC]6_[TGTC]1_[TATC]4	11	TGTC_interruption	.
-D7S820	[TATC]12	12	Simple	.
-D7S820	[TATC]13	13	Simple	.
-D7S820	[TATC]14	14	Simple	.
+Locus	Full_Motif	CE	STRUCTURE_TYPE	Annotation	LUS
+D7S820	[TATC]6	6	Simple	.	6
+D7S820	[TATC]7	7	Simple	.	7
+D7S820	[TATC]8	8	Simple	.	8
+D7S820	[TATC]9	9	Simple	.	9
+D7S820	[TATC]10	10	Simple	.	10
+D7S820	[TATC]9_[TATT]1	10	Terminal_TATT	.	9
+D7S820	[TATC]11	11	Simple	.	11
+D7S820	[TATC]6_[TGTC]1_[TATC]4	11	TGTC_interruption	.	6
+D7S820	[TATC]12	12	Simple	.	12
+D7S820	[TATC]13	13	Simple	.	13
+D7S820	[TATC]14	14	Simple	.	14

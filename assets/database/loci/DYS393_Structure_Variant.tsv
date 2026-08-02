@@ -1,7 +1,7 @@
-Locus	Full_Motif	CE	STRUCTURE_TYPE	Annotation
-DYS393	[AGAT]12	12	Simple	.
-DYS393	[AGAT]13	13	Simple	.
-DYS393	[AGAT]16	16	Simple	.
-DYS393	[AGAT]15	15	Simple	.
-DYS393	[AGAT]14	14	Simple	.
-DYS393	[CGAT]1_[AGAT]12	13	CGAT_prefix	.
+Locus	Full_Motif	CE	STRUCTURE_TYPE	Annotation	LUS
+DYS393	[AGAT]12	12	Simple	.	12
+DYS393	[AGAT]13	13	Simple	.	13
+DYS393	[AGAT]16	16	Simple	.	16
+DYS393	[AGAT]15	15	Simple	.	15
+DYS393	[AGAT]14	14	Simple	.	14
+DYS393	[CGAT]1_[AGAT]12	13	CGAT_prefix	.	12

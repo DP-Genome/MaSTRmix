@@ -1,14 +1,14 @@
-Locus	Full_Motif	CE	STRUCTURE_TYPE	Annotation
-CSF1PO	[ATCT]7	7	Simple	.
-CSF1PO	[ATCT]3_[CTCT]1_[ATCT]3	7	CTCT_interruption	.
-CSF1PO	[ATCT]8	8	Simple	.
-CSF1PO	[ATCT]9	9	Simple	.
-CSF1PO	[ATCT]10	10	Simple	.
-CSF1PO	[ATCT]9_[ACCT]1	10	Terminal_ACCT	.
-CSF1PO	[ATCT]7_[ACCT]1_[ATCT]3	11	ACCT_interruption	.
-CSF1PO	[ATCT]11	11	Simple	.
-CSF1PO	[ATCT]12	12	Simple	.
-CSF1PO	[ATCT]8_[ACCT]1_[ATCT]3	12	ACCT_interruption	.
-CSF1PO	[ATCT]13	13	Simple	.
-CSF1PO	[ATCT]14	14	Simple	.
-CSF1PO	[ATCT]15	15	Simple	.
+Locus	Full_Motif	CE	STRUCTURE_TYPE	Annotation	LUS
+CSF1PO	[ATCT]7	7	Simple	.	7
+CSF1PO	[ATCT]3_[CTCT]1_[ATCT]3	7	CTCT_interruption	.	3
+CSF1PO	[ATCT]8	8	Simple	.	8
+CSF1PO	[ATCT]9	9	Simple	.	9
+CSF1PO	[ATCT]10	10	Simple	.	10
+CSF1PO	[ATCT]9_[ACCT]1	10	Terminal_ACCT	.	9
+CSF1PO	[ATCT]7_[ACCT]1_[ATCT]3	11	ACCT_interruption	.	7
+CSF1PO	[ATCT]11	11	Simple	.	11
+CSF1PO	[ATCT]12	12	Simple	.	12
+CSF1PO	[ATCT]8_[ACCT]1_[ATCT]3	12	ACCT_interruption	.	8
+CSF1PO	[ATCT]13	13	Simple	.	13
+CSF1PO	[ATCT]14	14	Simple	.	14
+CSF1PO	[ATCT]15	15	Simple	.	15
