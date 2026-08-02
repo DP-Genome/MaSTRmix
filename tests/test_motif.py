@@ -1,5 +1,7 @@
 """Taking a motif apart: one parse, two keys, and the stutter lattice."""
 
+import pytest
+
 from mixmastr import motif
 
 
@@ -86,3 +88,53 @@ def test_the_whole_shipped_catalogue_parses():
                 bad.append(fields[1])
     assert rows > 900, f"expected the full catalogue, saw {rows} rows"
     assert not bad, f"{len(bad)} motifs did not parse, e.g. {bad[:3]}"
+
+
+def test_the_underscore_is_a_block_separator():
+    # TAGA_CAGA_TAGA is three one-copy blocks. running them together first reads them as a
+    # single twelve-base unit, which is what it used to do.
+    blocks = motif.parse("[TAGA]3_TGGA_[TAGA]3_[CAGA]4_TAGA_CAGA_TAGA")
+    assert blocks == [
+        ("TAGA", 3),
+        ("TGGA", 1),
+        ("TAGA", 3),
+        ("CAGA", 4),
+        ("TAGA", 1),
+        ("CAGA", 1),
+        ("TAGA", 1),
+    ]
+    assert motif.repeats(blocks) == 14  # the CE the catalogue gives this allele
+
+
+def test_adjacent_bare_units_stay_separate():
+    assert motif.parse("TCTA_TCTG_[TCTA]10") == [("TCTA", 1), ("TCTG", 1), ("TCTA", 10)]
+    assert motif.repeats(motif.parse("TCTA_TCTG_[TCTA]10")) == 12
+
+
+def test_a_partial_repeat_becomes_the_decimal():
+    # CE15.2 is fifteen whole repeats and two bases over
+    blocks = motif.parse("TCTA_[TCTG]3_TC_[TCTA]11")
+    assert motif.repeats(blocks) == pytest.approx(15.2)
+
+
+def test_repeats_matches_the_catalogue_where_the_naming_is_plain():
+    # 29 of 44 loci name the allele straight off the blocks; the rest carry a constant offset
+    # because the designation counts only the variable region
+    import glob
+    from collections import defaultdict
+
+    offsets = defaultdict(set)
+    for path in glob.glob("assets/database/loci/*_Structure_Variant.tsv"):
+        for line in open(path).readlines()[1:]:
+            f = line.rstrip("\n").split("\t")
+            if len(f) < 4 or f[0] == "Locus":
+                continue
+            blocks = motif.parse(f[1])
+            if not blocks:
+                continue
+            try:
+                offsets[f[0]].add(round(motif.repeats(blocks) - float(f[2]), 1))
+            except ValueError:
+                pass
+    exact = [locus for locus, seen in offsets.items() if seen == {0.0}]
+    assert len(exact) >= 29, f"only {len(exact)} loci agree exactly"
