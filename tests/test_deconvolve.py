@@ -3,6 +3,7 @@ import pytest
 from mixmastr.deconvolve import _reason, candidate_alleles, deconvolve, minor_possibilities
 from mixmastr.io import Sample
 from mixmastr.stutter import LocusStutter, StutterModel
+from tests.conftest import default_config
 
 
 def build(atoms):
@@ -29,7 +30,7 @@ def test_two_het_contributors():
             ]
         }
     )
-    major, minor, major_method, minor_method = deconvolve(sample, model, 0.75)
+    major, minor, major_method, minor_method = deconvolve(sample, model, default_config(), 0.75)
     assert major["AUT0"] == [15.0, 17.0]
     assert minor["AUT0"] == [12.0, 14.0]
     assert major_method["AUT0"] == "resolved"
@@ -49,7 +50,7 @@ def test_shared_allele_recovered_by_dosage():
             ]
         }
     )
-    major, minor, _major_method, minor_method = deconvolve(sample, model, 0.75)
+    major, minor, _major_method, minor_method = deconvolve(sample, model, default_config(), 0.75)
     assert major["AUT0"] == [16.0, 19.0]
     assert minor["AUT0"] == [14.0, 16.0]  # the shared 16 is recovered into the minor
     assert minor_method["AUT0"] == "resolved"  # and the depth pins it uniquely
@@ -61,7 +62,7 @@ def test_separated_by_snp_at_the_same_length():
     sample, model = build(
         {"AUT0": [("A", "AGATn", "[AGAT]13", 13, 750), ("T", "AGATn", "[AGAT]13", 13, 250)]}
     )
-    major, minor, _mm, _nm = deconvolve(sample, model, 0.75)
+    major, minor, _mm, _nm = deconvolve(sample, model, default_config(), 0.75)
     assert major["AUT0"] == [13.0, 13.0]  # major homozygous 13 on the A haplotype
     assert minor["AUT0"] == [13.0, 13.0]  # minor homozygous 13 on the T haplotype
 
@@ -76,7 +77,7 @@ def test_candidates_are_the_top_atoms_by_depth():
             ]
         }
     )
-    cands = candidate_alleles(sample, model, "AUT0")
+    cands = candidate_alleles(sample, model, default_config(), "AUT0")
     assert cands[0][0] == (".", "AGATn", "[AGAT]12", 12.0)  # biggest first, full identity
     assert cands[0][1] > cands[1][1] > cands[2][1]
 
@@ -87,11 +88,11 @@ def test_minor_possibilities_lists_a_tie():
     sample, model = build(
         {"AUT0": [(".", "AGATn", "[AGAT]15", 15, 812), (".", "AGATn", "[AGAT]13", 13, 188)]}
     )
-    major, _minor, major_method, minor_method = deconvolve(sample, model, 0.75)
+    major, _minor, major_method, minor_method = deconvolve(sample, model, default_config(), 0.75)
     assert major["AUT0"] == [15.0, 15.0]
     assert major_method["AUT0"] == "resolved"  # the major is clear
     assert minor_method["AUT0"] == "unresolved"  # the minor is the near-tie
-    options = minor_possibilities(sample, model, 0.75, major)
+    options = minor_possibilities(sample, model, default_config(), 0.75, major)
     reasons = dict(options.get("AUT0", []))
     assert reasons.get((13.0, 13.0)) == "homozygous minor"
     assert reasons.get((13.0, 15.0)) == "heterozygous, one allele under major"  # 15 is the major's
@@ -109,7 +110,9 @@ def test_candidate_shares_sum_to_one():
             ]
         }
     )
-    shares = [share for _identity, share in candidate_alleles(sample, model, "AUT0")]
+    shares = [
+        share for _identity, share in candidate_alleles(sample, model, default_config(), "AUT0")
+    ]
     assert sum(shares) == pytest.approx(1.0)
 
 
@@ -118,18 +121,18 @@ def test_y_locus_gives_no_allele_to_a_female_contributor():
     # minor_profile.tsv had her down as a homozygous Y carrier.
     sample, model = build({"DYS391": [(".", "AGATn", "[AGAT]11", 11, 1000)]})
 
-    two_men = deconvolve(sample, model, 0.75, n_males=2, n_females=0)
+    two_men = deconvolve(sample, model, default_config(), 0.75, n_males=2, n_females=0)
     assert two_men[0]["DYS391"] == [11.0] and two_men[1]["DYS391"] == [11.0]
     assert two_men[2]["DYS391"] == "resolved" and two_men[3]["DYS391"] == "resolved"
 
     # one man and one woman: only one of them has the Y and one locus can't say which, so
     # neither comes out resolved instead of both being given the allele
-    mixed = deconvolve(sample, model, 0.75, n_males=1, n_females=1)
+    mixed = deconvolve(sample, model, default_config(), 0.75, n_males=1, n_females=1)
     assert mixed[2]["DYS391"] == "unresolved"
     assert mixed[3]["DYS391"] == "unresolved"
 
     # no man at all means there is nothing to call here
-    no_men = deconvolve(sample, model, 0.75, n_males=0, n_females=2)
+    no_men = deconvolve(sample, model, default_config(), 0.75, n_males=0, n_females=2)
     assert "DYS391" not in no_men[0]
 
 

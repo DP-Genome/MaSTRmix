@@ -9,7 +9,7 @@ import hashlib
 import json
 import subprocess
 import sys
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 
 from mixmastr import __version__
@@ -247,6 +247,7 @@ def main():
     parser.add_argument("--assets", default="assets", help="reference assets dir")
     parser.add_argument("--out", default="output", help="output dir")
     parser.add_argument("--config", default="config/default.toml")
+    parser.add_argument("--threads", type=int, help="override the thread count in the config")
     parser.add_argument("--stutter", default="config/stutter_ratios.tsv")
     parser.add_argument("--amplification", default="config/locus_amplification.tsv")
     parser.add_argument(
@@ -268,6 +269,8 @@ def main():
 
     try:
         config = Config.from_toml(args.config)
+        if args.threads:
+            config = replace(config, threads=args.threads)
     except (ValueError, KeyError) as error:
         print(f"bad config file {args.config}: {error}", file=sys.stderr)
         return EXIT_BAD_INPUT
@@ -289,7 +292,7 @@ def main():
     print(f"{len(molecule_rows)} molecules over {n_loci} loci -> {out_dir}/molecules.tsv")
 
     sample = Sample.from_dir(out_dir, args.mixture)
-    model = StutterModel.from_tsv(args.stutter)
+    model = StutterModel.from_tsv(args.stutter, config.stutter_band_sd)
     baseline = AmplificationBaseline.from_tsv(args.amplification)
 
     # a locus we expect to see but have no stutter row for is a gap in the calibration, not a
@@ -361,16 +364,18 @@ def main():
     )
 
     major, minor, major_method, minor_method = deconvolve(
-        sample, model, result.phi, result.n_males, result.n_females
+        sample, model, config, result.phi, result.n_males, result.n_females
     )
-    alternatives = possibilities(sample, model, result.phi, major, result.n_males, result.n_females)
+    alternatives = possibilities(
+        sample, model, config, result.phi, major, result.n_males, result.n_females
+    )
 
     write_profile(out_dir / "major_profile.tsv", major, major_method)
     write_profile(out_dir / "minor_profile.tsv", minor, minor_method)
     write_possibilities(out_dir / "possibilities.tsv", alternatives)
     write_assignments(
         out_dir / "assignments.tsv",
-        assignments(sample, model, result.phi, result.n_males, result.n_females),
+        assignments(sample, model, config, result.phi, result.n_males, result.n_females),
         major_method,
         minor_method,
     )

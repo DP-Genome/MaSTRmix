@@ -16,5 +16,16 @@ def default_config(**overrides):
         "min_mapq": 0,
         "threads": 16,
         "min_amplification": 0.20,
+        "stutter_band_sd": 2.0,
+        "max_candidates": 8,
+        "tolerance": 0.0075,
+        "min_loci_agree": 2,
+        "min_y_loci": 5,
+        "female_cutoff": 0.85,
+        "balanced": 0.05,
+        "amel_min_mapq": 20,
+        "ratio_priority": "Y",
+        "allele_fraction": 0.40,
+        "isolation": 2,
     }
     return Config(**{**values, **overrides})

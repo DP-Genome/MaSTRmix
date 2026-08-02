@@ -14,19 +14,12 @@ from mixmastr.peaks import call_alleles
 # amelogenin amplicon (hg38), X vs Y homolog - the read counts give us the sex dosage
 AMELX = ("chrX", 11_296_000, 11_297_500)
 AMELY = ("chrY", 6_869_000, 6_870_500)
-AMEL_MIN_MAPQ = 20
 
-MIN_LOCI_AGREE = 2  # a chromosome count needs this many loci behind it before we trust it
-MIN_Y_LOCI = 5  # fewer clean Y loci than this and we use the autosomal fallback instead
-FEMALE_CUTOFF = 0.85  # male fraction below this means there's a female in the mix
-BALANCED = 0.05  # within this of 0.5 it's ~1:1 and major/minor stops meaning anything
-
-# how qc picks phi for a two-person mix:
+# how qc picks phi for a two-person mix, config.ratio_priority:
 #   "Y"           - the haploid Y ratio when it applies (two men, no female), else the depth fit
 #   "informative" - the flank-SNP (autosomal informative) ratio first, else the depth fit; Y is not run
 # the flank-SNP ratio is biased by zygosity and ONT SNP error, so "Y" is the default; switch to
 # "informative" to lead with the molecule-method signal instead.
-RATIO_PRIORITY = "Y"
 
 
 @dataclass
@@ -92,8 +85,8 @@ class AmplificationBaseline:
 
 def qc(sample, model, config, amelogenin=None):
     # how many real alleles the best-resolved locus of each type shows (peeled, noise-guarded)
-    autosomal_alleles = _count(sample, model, loci.is_autosomal, config.noise)
-    n_males = _count(sample, model, loci.is_y, config.ratio_floor)
+    autosomal_alleles = _count(sample, model, loci.is_autosomal, config.noise, config)
+    n_males = _count(sample, model, loci.is_y, config.ratio_floor, config)
 
     # two diploid people show at most four alleles at a locus, so people = ceil(alleles / 2); more
     # than four means more than two contributors, which we can't split (caught as unsupported below)
@@ -103,7 +96,7 @@ def qc(sample, model, config, amelogenin=None):
     # can't prove a second male (<= 1 Y allele) does amelogenin get to flag one
     female = False
     if n_males < 2 and amelogenin and sum(amelogenin):
-        female = _male_fraction(amelogenin) < FEMALE_CUTOFF
+        female = _male_fraction(amelogenin) < config.female_cutoff
     n_females = max(n_contributors - n_males, 1 if female else 0)
 
     # a ratio only means something for two people - one is a single source, three+ we can't split
@@ -114,13 +107,13 @@ def qc(sample, model, config, amelogenin=None):
     if n_contributors == 2:
         inf = _informative_ratio(sample, model, config)
         depth = _autosomal_depth_ratio(sample, model, config)
-        # the Y ratio only runs for two men with no female, and only when Y leads (RATIO_PRIORITY)
-        if RATIO_PRIORITY == "Y" and n_males == 2 and n_females == 0:
+        # the Y ratio only runs for two men with no female, and only when Y leads
+        if config.ratio_priority == "Y" and n_males == 2 and n_females == 0:
             y, y_ci, y_n = _y_ratio(sample, model, config)
 
-        if RATIO_PRIORITY == "informative" and inf is not None:
+        if config.ratio_priority == "informative" and inf is not None:
             phi, ci, source = inf, (inf, inf), "informative"
-        elif y is not None and y_n >= MIN_Y_LOCI:
+        elif y is not None and y_n >= config.min_y_loci:
             phi, ci, source = y, y_ci, "Y"
         elif depth is not None:
             phi, ci, source = depth, (depth, depth), "autosomal"
@@ -128,21 +121,21 @@ def qc(sample, model, config, amelogenin=None):
             source = "none"
         # near 1:1 the Y ratio runs high (we always take the taller peak as the major), so use
         # the depth fit there and just flag it as balanced
-        if phi is not None and abs(phi - 0.5) < BALANCED:
+        if phi is not None and abs(phi - 0.5) < config.balanced:
             phi = depth if depth is not None else phi
             source = "balanced"
 
     return SampleQC(n_contributors, n_males, n_females, phi, ci, source, y, inf, depth)
 
 
-def _count(sample, model, keep, floor):
-    # biggest peeled-chromosome count seen at MIN_LOCI_AGREE+ loci, so one noisy locus can't
+def _count(sample, model, keep, floor, config):
+    # biggest peeled-chromosome count seen at min_loci_agree+ loci, so one noisy locus can't
     # push the number up by itself
     seen = Counter()
     for locus in sample.molecules:
         if keep(locus):
             seen[len(call_alleles(sample, locus, model, floor))] += 1
-    good = [n for n, count in seen.items() if count >= MIN_LOCI_AGREE]
+    good = [n for n, count in seen.items() if count >= config.min_loci_agree]
     return max(good) if good else (max(seen) if seen else 0)
 
 
@@ -172,7 +165,7 @@ def _y_ratio(sample, model, config):
 
 def _informative_ratio(sample, model, config):
     # the flank-SNP ratio: split a shared allele by its flank SNP and take the leading share.
-    # biased by zygosity and ONT SNP errors, so it's a cross-check by default (RATIO_PRIORITY = "Y").
+    # biased by zygosity and ONT SNP errors, so it's a cross-check by default.
     shares = []
     for locus in sample.molecules:
         if loci.is_y(locus) or not sample.is_informative(locus):
@@ -236,7 +229,7 @@ def _male_fraction(amelogenin):
     return 2 * y / (x + y)
 
 
-def amelogenin_counts(bam_path):
+def amelogenin_counts(bam_path, min_mapq):
     # count reads on the amelogenin X and Y amplicons in the genome bam. the X:Y dosage is what
     # tells us the sex makeup (each man is 1X + 1Y, each woman 2X + 0Y).
     try:
@@ -262,7 +255,7 @@ def amelogenin_counts(bam_path):
             for read in bam.fetch(chrom, start, end):
                 if read.is_secondary or read.is_supplementary:
                     continue
-                if read.mapping_quality >= AMEL_MIN_MAPQ:
+                if read.mapping_quality >= min_mapq:
                     n += 1
             counts.append(n)
     return tuple(counts)
@@ -273,7 +266,7 @@ def qc_from_bam(sample, model, config, bam_path):
     # I don't want to lose the whole run, so I warn and fall back to running without the sex
     # check - qc() already copes with amelogenin=None.
     try:
-        amelogenin = amelogenin_counts(bam_path)
+        amelogenin = amelogenin_counts(bam_path, config.amel_min_mapq)
     except (RuntimeError, OSError) as error:
         print(f"warning: could not read amelogenin from {bam_path}: {error}", file=sys.stderr)
         print("  carrying on without the sex check", file=sys.stderr)

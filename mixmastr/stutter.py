@@ -7,10 +7,6 @@ from dataclasses import dataclass
 
 from mixmastr import motif
 
-# how many stutter standard deviations above the expected level a small peak has to be
-# before I treat it as a real allele rather than a taller neighbour's stutter
-STUTTER_BAND_SD = 2.0
-
 
 def _order(key):
     # a sort key that works for both kinds of peak, so ties break the same way every run
@@ -44,8 +40,11 @@ class LocusStutter:
 class StutterModel:
     """Holds a LocusStutter per locus and knows how to peel a locus histogram."""
 
-    def __init__(self, ratios):
+    def __init__(self, ratios, band=2.0):
         self.ratios = ratios
+        # how many stutter SDs above the expected level a small peak has to sit before I treat it
+        # as a real allele rather than a taller neighbour's stutter. config.stutter_band_sd.
+        self.band = band
 
     def __contains__(self, locus):
         return locus in self.ratios
@@ -60,7 +59,7 @@ class StutterModel:
         return self.ratios[locus]
 
     @classmethod
-    def from_tsv(cls, path):
+    def from_tsv(cls, path, band=2.0):
         ratios = {}
         with open(path) as handle:
             next(handle)  # skip the header row
@@ -74,7 +73,7 @@ class StutterModel:
                 except ValueError:
                     # a non-numeric field means the row is junk, don't let it kill the load
                     continue
-        return cls(ratios)
+        return cls(ratios, band)
 
     def to_tsv(self, path):
         with open(path, "w") as out:
@@ -169,7 +168,7 @@ class StutterModel:
             ):
                 for parent, _w in neighbours(key, step):
                     if parent in real and histogram[parent] > height:
-                        band = ratio + STUTTER_BAND_SD * spread
+                        band = ratio + self.band * spread
                         explained += thrown(parent, -step, band).get(key, 0.0)
             if height > explained:
                 real.add(key)

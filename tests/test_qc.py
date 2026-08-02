@@ -86,12 +86,9 @@ def test_balanced_mixture_flagged():
     assert r.phi == pytest.approx(0.5, abs=0.05)
 
 
-def test_informative_priority_uses_the_flank_snp_ratio(monkeypatch):
-    # with RATIO_PRIORITY = "informative" a shared length that splits 70/30 by flank SNP drives phi,
-    # and the Y ratio is skipped entirely
-    import mixmastr.qc as qcmod
-
-    monkeypatch.setattr(qcmod, "RATIO_PRIORITY", "informative")
+def test_informative_priority_uses_the_flank_snp_ratio():
+    # with ratio_priority = "informative" a shared length that splits 70/30 by flank SNP drives
+    # phi, and the Y ratio is skipped entirely
     four = [(10, 300), (13, 300), (16, 300), (19, 300)]
     names = ["AUT0", "AUT1", "INF0"]
     model = StutterModel({n: LocusStutter(0.08, 0.04, 0.0, 0.0, 9) for n in names})
@@ -105,7 +102,7 @@ def test_informative_priority_uses_the_flank_snp_ratio(monkeypatch):
     }
     depth = {"AUT0": 1200, "AUT1": 1200, "INF0": 1000}
     sample = Sample("test", mol, depth, {"INF0"})
-    r = qc(sample, model, default_config())
+    r = qc(sample, model, default_config(ratio_priority="informative"))
     assert r.ratio_source == "informative"
     assert r.phi == pytest.approx(0.7, abs=0.02)
 
@@ -164,7 +161,7 @@ def test_calibrate_builds_both_tables_with_the_iqr_mean(tmp_path):
     stutter_out = tmp_path / "stutter.tsv"
     amp_out = tmp_path / "amp.tsv"
 
-    n_stutter, n_amp = calibrate(source, stutter_out, amp_out)
+    n_stutter, n_amp = calibrate(source, stutter_out, amp_out, default_config())
 
     assert (n_stutter, n_amp) == (2, 2)
     assert stutter_out.exists() and amp_out.exists()

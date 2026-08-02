@@ -74,7 +74,7 @@ def flank_snps(genome_bam, panel_path, db_bed, config):
                     if read.is_secondary or read.is_supplementary:
                         continue
                     # a read that barely places here can't say anything about the haplotype. qc
-                    # already holds amelogenin to AMEL_MIN_MAPQ and this stage held nothing.
+                    # already holds amelogenin to a mapping-quality floor and this stage held none.
                     if read.mapping_quality < config.min_mapq:
                         continue
                     if pr.is_del or pr.is_refskip:

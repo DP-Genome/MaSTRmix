@@ -19,21 +19,20 @@ from collections import defaultdict
 from pathlib import Path
 from statistics import fmean, pstdev, quantiles
 
+from mixmastr.config import Config
 from mixmastr.qc import AmplificationBaseline
 from mixmastr.stutter import LocusStutter, StutterModel
 
 # stutter-calibration settings (only the measuring uses these; peeling's own knobs live in stutter.py)
-ALLELE_FRACTION = 0.40  # a peak at least this tall (vs the tallest) is a real allele, not stutter
-ISOLATION = 2  # min distance between alleles when I pick clean ones to calibrate stutter on
 
 
-def calibrate(single_source_path, stutter_out, amplification_out):
+def calibrate(single_source_path, stutter_out, amplification_out, config):
     """Calibrate both reference tables from one single-source table and write them out.
     Returns (n_stutter_loci, n_amplification_loci) so callers can report what was built."""
     # load the read-count histograms once and hand them to both calibrations
     histograms = _load_histograms(single_source_path)
 
-    stutter = _calibrate_stutter(histograms)
+    stutter = _calibrate_stutter(histograms, config)
     stutter.to_tsv(stutter_out)
 
     amplification = _calibrate_amplification(histograms)
@@ -42,14 +41,14 @@ def calibrate(single_source_path, stutter_out, amplification_out):
     return len(stutter.ratios), len(amplification.shares)
 
 
-def _calibrate_stutter(histograms):
+def _calibrate_stutter(histograms, config):
     """Measure each locus's n-1/n+1 stutter ratios (and their spread) from the single-source
     histograms, and return a StutterModel. Only isolated clean alleles are used, so a neighbour's
     own stutter can't pollute the reading."""
     minus = defaultdict(list)
     plus = defaultdict(list)
     for (_barcode, locus), histogram in histograms.items():
-        for allele in _isolated_alleles(histogram):
+        for allele in _isolated_alleles(histogram, config):
             parent = histogram[allele]
             if parent <= 0:
                 continue  # can't take a ratio against an empty parent
@@ -117,15 +116,17 @@ def _load_histograms(path):
     return histograms
 
 
-def _isolated_alleles(histogram):
-    """Alleles whose stutter I can measure cleanly: a peak at least ALLELE_FRACTION of the
-    tallest, with no other allele within ISOLATION repeats that would spill into its
+def _isolated_alleles(histogram, config):
+    """Alleles whose stutter I can measure cleanly: a peak at least config.allele_fraction of the
+    tallest, with no other allele within config.isolation repeats that would spill into its
     neighbours and spoil the ratio."""
     if not histogram:
         return []
     peak = max(histogram.values())
-    alleles = [ce for ce, reads in histogram.items() if reads >= ALLELE_FRACTION * peak]
-    return [n for n in alleles if not any(a != n and abs(a - n) <= ISOLATION for a in alleles)]
+    alleles = [ce for ce, reads in histogram.items() if reads >= config.allele_fraction * peak]
+    return [
+        n for n in alleles if not any(a != n and abs(a - n) <= config.isolation for a in alleles)
+    ]
 
 
 def main():
@@ -140,6 +141,7 @@ def main():
     )
     parser.add_argument("--stutter-out", default="config/stutter_ratios.tsv")
     parser.add_argument("--amplification-out", default="config/locus_amplification.tsv")
+    parser.add_argument("--config", default="config/default.toml")
     args = parser.parse_args()
 
     source = Path(args.single_source)
@@ -147,7 +149,13 @@ def main():
         print(f"single-source table not found: {source}", file=sys.stderr)
         sys.exit(1)
 
-    n_stutter, n_amp = calibrate(source, args.stutter_out, args.amplification_out)
+    try:
+        config = Config.from_toml(args.config)
+    except (ValueError, KeyError, OSError) as error:
+        print(f"bad config file {args.config}: {error}", file=sys.stderr)
+        sys.exit(1)
+
+    n_stutter, n_amp = calibrate(source, args.stutter_out, args.amplification_out, config)
     print(f"stutter ratios for {n_stutter} loci -> {args.stutter_out}")
     print(f"amplification shares for {n_amp} loci -> {args.amplification_out}")
 

@@ -18,21 +18,8 @@ from itertools import combinations_with_replacement
 
 from mixmastr import loci
 
-# two people make at most four real alleles at a locus, so the biggest few atoms are the real
-# ones and everything smaller is stutter or noise. I keep the top handful (leaving room for a
-# minor possibility or two) rather than pick an arbitrary depth threshold.
-MAX_CANDIDATES = 8
 
-# a genotype whose split fits within this residual of the best is a near-tie: the contributor
-# can't be pinned to one genotype, so its call is reported "unresolved" rather than "resolved".
-# swept against truth on the three skewed mixtures, 120 minor calls: 0.015 gave 71 correct /
-# 6 wrong / 43 unresolved, 0.0075 gives 82 / 7 / 31. eleven more calls for one more mistake, and
-# most of it is the Y at 1:9 (11 -> 17). 0.004 gets six more again but the error rate goes from
-# 8% to 9.3%. only three samples behind this, so it means "0.015 was too loose", not a fitted value.
-TOLERANCE = 0.0075
-
-
-def deconvolve(sample, model, phi, n_males=2, n_females=0):
+def deconvolve(sample, model, config, phi, n_males=2, n_females=0):
     """Return four dicts keyed by locus: the major profile, the minor profile, and a per-contributor
     call status for each ("resolved", "unresolved" when a near-tie means the fit can't uniquely pin
     that contributor's genotype, or "not applicable" when they have no chromosome here). Autosomal
@@ -41,14 +28,14 @@ def deconvolve(sample, model, phi, n_males=2, n_females=0):
     phi = _clamp(phi)
     major, minor, major_method, minor_method = {}, {}, {}, {}
     for locus in sample.molecules:
-        call = _call_locus(sample, model, locus, phi, n_males, n_females)
+        call = _call_locus(sample, model, config, locus, phi, n_males, n_females)
         if call is not None:
             major[locus], minor[locus], major_method[locus], minor_method[locus] = call
     return major, minor, major_method, minor_method
 
 
-def candidate_alleles(sample, model, locus):
-    """The peeled atoms with the most reads at this locus (top MAX_CANDIDATES), each as
+def candidate_alleles(sample, model, config, locus):
+    """The peeled atoms with the most reads at this locus (top config.max_candidates), each as
     ((snp, structure class, motif, ce) identity, share of locus depth), biggest first. Two people make
     at most four real alleles, so the top few atoms are the real ones and the rest is stutter or
     noise - no depth threshold needed, the count of people is the cutoff."""
@@ -61,25 +48,25 @@ def candidate_alleles(sample, model, locus):
     modelled = sum(atoms.values())
     if modelled <= 0:
         return []
-    ordered = sorted(atoms.items(), key=lambda kv: (-kv[1], kv[0]))[:MAX_CANDIDATES]
+    ordered = sorted(atoms.items(), key=lambda kv: (-kv[1], kv[0]))[: config.max_candidates]
     return [(identity, reads / modelled) for identity, reads in ordered]
 
 
-def minor_possibilities(sample, model, phi, major, n_males=2, n_females=0):
+def minor_possibilities(sample, model, config, phi, major, n_males=2, n_females=0):
     """For loci where more than one minor genotype fits about as well, list the plausible minor
     genotypes with a short reason. Loci with a single clearly-best minor are left out."""
     phi = _clamp(phi)
     result = {}
     for locus in major:
         alternatives = _minor_alternatives(
-            sample, model, locus, phi, major[locus], n_males, n_females
+            sample, model, config, locus, phi, major[locus], n_males, n_females
         )
         if alternatives:
             result[locus] = alternatives
     return result
 
 
-def possibilities(sample, model, phi, major, n_males=2, n_females=0):
+def possibilities(sample, model, config, phi, major, n_males=2, n_females=0):
     """Both contributors' near-ties, keyed by locus, as (contributor, genotype, reason) rows.
 
     An unresolved contributor gets "." in the profile instead of one of several equally good
@@ -87,14 +74,14 @@ def possibilities(sample, model, phi, major, n_males=2, n_females=0):
     phi = _clamp(phi)
     result = {}
     for locus in major:
-        candidates = candidate_alleles(sample, model, locus)
+        candidates = candidate_alleles(sample, model, config, locus)
         ploidies = _ploidy_options(locus, n_males, n_females)
         if not candidates or not ploidies:
             continue
         rows = []
-        for genotype in _plausible(candidates, ploidies, phi, "major"):
+        for genotype in _plausible(candidates, ploidies, phi, "major", config.tolerance):
             rows.append(("major", genotype, _zygosity(genotype)))
-        for genotype in _plausible(candidates, ploidies, phi, "minor"):
+        for genotype in _plausible(candidates, ploidies, phi, "minor", config.tolerance):
             rows.append(("minor", genotype, _reason(genotype, major[locus])))
         # a contributor with one clear genotype has nothing to choose between, so only keep the
         # loci where at least one of the two was actually a near-tie
@@ -105,7 +92,7 @@ def possibilities(sample, model, phi, major, n_males=2, n_females=0):
     return result
 
 
-def assignments(sample, model, phi, n_males=2, n_females=0):
+def assignments(sample, model, config, phi, n_males=2, n_females=0):
     """Which molecule each called allele came from: {locus: [(contributor, identity, share)]}.
 
     Same split _call_locus makes, but keeping the whole identity instead of just the CE.
@@ -113,7 +100,7 @@ def assignments(sample, model, phi, n_males=2, n_females=0):
     phi = _clamp(phi)
     result = {}
     for locus in sample.molecules:
-        candidates = candidate_alleles(sample, model, locus)
+        candidates = candidate_alleles(sample, model, config, locus)
         ploidies = _ploidy_options(locus, n_males, n_females)
         if not candidates or not ploidies:
             continue
@@ -152,8 +139,8 @@ def _ploidy_options(locus, n_males, n_females):
     return []
 
 
-def _call_locus(sample, model, locus, phi, n_males, n_females):
-    candidates = candidate_alleles(sample, model, locus)
+def _call_locus(sample, model, config, locus, phi, n_males, n_females):
+    candidates = candidate_alleles(sample, model, config, locus)
     ploidies = _ploidy_options(locus, n_males, n_females)
     if not candidates or not ploidies:
         return None
@@ -163,8 +150,8 @@ def _call_locus(sample, model, locus, phi, n_males, n_females):
     minor_geno = sorted(candidates[k][0][3] for k in minor_slots)
     # a contributor is "resolved" only when its best genotype is the unique one within tolerance;
     # a near-tie (another genotype fits about as well) leaves that contributor "unresolved"
-    major_method = _status(_plausible(candidates, ploidies, phi, "major"))
-    minor_method = _status(_plausible(candidates, ploidies, phi, "minor"))
+    major_method = _status(_plausible(candidates, ploidies, phi, "major", config.tolerance))
+    minor_method = _status(_plausible(candidates, ploidies, phi, "minor", config.tolerance))
     return major_geno, minor_geno, major_method, minor_method
 
 
@@ -176,9 +163,9 @@ def _status(plausible):
     return "unresolved" if len(plausible) > 1 else "resolved"
 
 
-def _plausible(candidates, ploidies, phi, which):
+def _plausible(candidates, ploidies, phi, which, tolerance):
     # the genotypes for the `which` ("major" / "minor") contributor whose split residual is within
-    # TOLERANCE of the best - more than one means the fit can't uniquely pin that contributor
+    # tolerance of the best - more than one means the fit can't uniquely pin that contributor
     scored = []
     for _ploidy, major_slots, minor_slots, residual in _all_splits(candidates, ploidies, phi):
         slots = major_slots if which == "major" else minor_slots
@@ -186,7 +173,7 @@ def _plausible(candidates, ploidies, phi, which):
     if not scored:
         return []
     best = min(residual for residual, _geno in scored)
-    return sorted({geno for residual, geno in scored if residual <= best + TOLERANCE})
+    return sorted({geno for residual, geno in scored if residual <= best + tolerance})
 
 
 def _best_split(candidates, ploidies, phi):
@@ -232,12 +219,12 @@ def _score_splits(candidates, ploidy, phi):
             yield major_slots, minor_slots, residual
 
 
-def _minor_alternatives(sample, model, locus, phi, major_alleles, n_males=2, n_females=0):
-    candidates = candidate_alleles(sample, model, locus)
+def _minor_alternatives(sample, model, config, locus, phi, major_alleles, n_males=2, n_females=0):
+    candidates = candidate_alleles(sample, model, config, locus)
     ploidies = _ploidy_options(locus, n_males, n_females)
     if not candidates or not ploidies:
         return None
-    plausible = _plausible(candidates, ploidies, phi, "minor")
+    plausible = _plausible(candidates, ploidies, phi, "minor", config.tolerance)
     if len(plausible) <= 1:
         return None  # one clear minor, nothing to flag
     return [(geno, _reason(geno, major_alleles)) for geno in plausible]
