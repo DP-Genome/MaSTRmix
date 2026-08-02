@@ -3,7 +3,7 @@ allele before anything downstream sees the peaks.
 """
 
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from mixmastr import motif
 
@@ -26,15 +26,52 @@ def neighbours(key, step):
     return [(round(key + step, 1), 1.0)]
 
 
+def lus(key):
+    """The longest uninterrupted stretch of a peak, or None if the peak is a bare CE.
+
+    The largest block count, the same way the catalogue records it. A read whose motif didn't
+    parse is only a length, so there is nothing to measure and the caller falls back to the
+    locus's own ratio.
+    """
+    if not isinstance(key, tuple):
+        return None
+    return max((count for _unit, count in key), default=None)
+
+
+@dataclass
+class LusLine:
+    """sr = intercept + slope * LUS, fitted over the loci that share a repeat unit length.
+
+    Clamped at zero: the line is fitted rather than constrained, so it dips slightly below zero
+    under the shortest LUS anyone measured. calibrate_lus.py is where it is fitted and why.
+    """
+
+    slope_minus: float
+    intercept_minus: float
+    slope_plus: float
+    intercept_plus: float
+
+    def minus(self, stretch):
+        return max(0.0, self.intercept_minus + self.slope_minus * stretch)
+
+    def plus(self, stretch):
+        return max(0.0, self.intercept_plus + self.slope_plus * stretch)
+
+
 @dataclass
 class LocusStutter:
-    """Calibrated stutter for one locus: the mean n-1/n+1 ratios and their spread."""
+    """Calibrated stutter for one locus: the mean n-1/n+1 ratios and their spread.
+
+    `line` is set when the table carries an LUS fit, and then the ratios above are only the
+    fallback for a peak whose motif didn't parse.
+    """
 
     sr_minus: float
     sr_plus: float
     sd_minus: float
     sd_plus: float
     n_obs: int
+    line: LusLine = None
 
 
 class StutterModel:
@@ -58,6 +95,24 @@ class StutterModel:
     def __getitem__(self, locus):
         return self.ratios[locus]
 
+    def at(self, locus, key):
+        """The stutter this peak throws: the locus row, or its LUS line read at this peak's LUS.
+
+        Stutter is a property of the allele that sheds it, so every caller asks about the *parent*
+        peak, never the peak receiving the reads.
+        """
+        stutter = self.ratios.get(locus)
+        if stutter is None or stutter.line is None:
+            return stutter
+        stretch = lus(key)
+        if stretch is None:
+            return stutter  # a bare CE has no LUS, so the locus ratio is all there is
+        return replace(
+            stutter,
+            sr_minus=stutter.line.minus(stretch),
+            sr_plus=stutter.line.plus(stretch),
+        )
+
     @classmethod
     def from_tsv(cls, path, band=2.0):
         ratios = {}
@@ -65,25 +120,46 @@ class StutterModel:
             next(handle)  # skip the header row
             for line in handle:
                 fields = line.rstrip("\n").split("\t")
-                if len(fields) != 6:
+                if len(fields) not in (6, 10):
                     continue  # blank or half-written line, just skip it
-                locus, sm, sp, dm, dp, n = fields
+                locus, sm, sp, dm, dp, n = fields[:6]
                 try:
-                    ratios[locus] = LocusStutter(float(sm), float(sp), float(dm), float(dp), int(n))
+                    fit = LusLine(*(float(x) for x in fields[6:])) if len(fields) == 10 else None
+                    ratios[locus] = LocusStutter(
+                        float(sm), float(sp), float(dm), float(dp), int(n), fit
+                    )
                 except ValueError:
                     # a non-numeric field means the row is junk, don't let it kill the load
                     continue
         return cls(ratios, band)
 
     def to_tsv(self, path):
+        # the LUS columns only appear when something was fitted, so a plain per-locus table keeps
+        # the six-column shape it has always had
+        fitted = any(s.line is not None for s in self.ratios.values())
+        extra = ["lus_slope_minus", "lus_intercept_minus", "lus_slope_plus", "lus_intercept_plus"]
         with open(path, "w") as out:
-            out.write("locus\tsr_minus\tsr_plus\tsd_minus\tsd_plus\tn_obs\n")
+            header = ["locus", "sr_minus", "sr_plus", "sd_minus", "sd_plus", "n_obs"]
+            out.write("\t".join(header + (extra if fitted else [])) + "\n")
             for locus in sorted(self.ratios):
                 s = self.ratios[locus]
-                out.write(
-                    f"{locus}\t{s.sr_minus:.4f}\t{s.sr_plus:.4f}\t"
-                    f"{s.sd_minus:.4f}\t{s.sd_plus:.4f}\t{s.n_obs}\n"
-                )
+                row = [
+                    locus,
+                    f"{s.sr_minus:.4f}",
+                    f"{s.sr_plus:.4f}",
+                    f"{s.sd_minus:.4f}",
+                    f"{s.sd_plus:.4f}",
+                    str(s.n_obs),
+                ]
+                if fitted:
+                    f = s.line or LusLine(0.0, s.sr_minus, 0.0, s.sr_plus)
+                    row += [
+                        f"{f.slope_minus:.6f}",
+                        f"{f.intercept_minus:.6f}",
+                        f"{f.slope_plus:.6f}",
+                        f"{f.intercept_plus:.6f}",
+                    ]
+                out.write("\t".join(row) + "\n")
 
     def resolve(self, molecules, locus, ledger=None):
         """Peel stutter inside each (SNP haplotype, structure class) branch of a locus.
@@ -162,12 +238,13 @@ class StutterModel:
             height = histogram[key]
             explained = 0.0
             # a parent one step ABOVE throws its n-1 stutter down here; one step BELOW throws n+1
-            for step, ratio, spread in (
-                (1, stutter.sr_minus, stutter.sd_minus),
-                (-1, stutter.sr_plus, stutter.sd_plus),
-            ):
+            for step in (1, -1):
                 for parent, _w in neighbours(key, step):
                     if parent in real and histogram[parent] > height:
+                        at = self.at(locus, parent)
+                        ratio, spread = (
+                            (at.sr_minus, at.sd_minus) if step == 1 else (at.sr_plus, at.sd_plus)
+                        )
                         band = ratio + self.band * spread
                         explained += thrown(parent, -step, band).get(key, 0.0)
             if height > explained:
@@ -179,7 +256,8 @@ class StutterModel:
         # peak never seeds stutter of its own (no n-2 leak).
         counts = dict(histogram)
         for allele in sorted(real, key=lambda k: (histogram[k], _order(k)), reverse=True):
-            for step, ratio in ((-1, stutter.sr_minus), (1, stutter.sr_plus)):
+            at = self.at(locus, allele)
+            for step, ratio in ((-1, at.sr_minus), (1, at.sr_plus)):
                 for neighbour, amount in thrown(allele, step, ratio).items():
                     if neighbour in real:
                         moved = min(amount, counts[neighbour])  # clamp so we can't go negative
@@ -195,9 +273,11 @@ class StutterModel:
                 continue
             residue = counts[key]
             claims = {}
-            for step, ratio in ((1, stutter.sr_minus), (-1, stutter.sr_plus)):
+            for step in (1, -1):
                 for parent, _w in neighbours(key, step):
                     if parent in real:
+                        at = self.at(locus, parent)
+                        ratio = at.sr_minus if step == 1 else at.sr_plus
                         claims[parent] = claims.get(parent, 0.0) + thrown(parent, -step, ratio).get(
                             key, 0.0
                         )
