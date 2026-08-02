@@ -49,14 +49,22 @@ def read_count(bam):
     return total
 
 
+def _header(handle):
+    # the first line that is not a comment is the header; a tsv people hand-edit tends to grow
+    # a note at the top, and reading that as the header loses every column
+    for line in handle:
+        if line.strip() and not line.startswith("#"):
+            return {name: i for i, name in enumerate(line.rstrip("\n").split("\t"))}
+    return {}
+
+
 def load_samples(path):
     """{sample: [barcode, ...]} from a two-column tsv, so no sample name is baked into the code."""
     out = defaultdict(list)
     with open(path) as handle:
-        header = handle.readline().rstrip("\n").split("\t")
-        col = {name: i for i, name in enumerate(header)}
+        col = _header(handle)
         if "barcode" not in col or "sample" not in col:
-            raise SystemExit(f"{path} needs 'barcode' and 'sample' columns, got {header}")
+            raise SystemExit(f"{path} needs 'barcode' and 'sample' columns, got {sorted(col)}")
         for line in handle:
             if not line.strip() or line.startswith("#"):
                 continue
