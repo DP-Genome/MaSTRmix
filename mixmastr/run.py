@@ -75,7 +75,12 @@ def write_peeled(path, sample, model):
         out.write("\t".join(MOLECULE_HEADER) + "\n")
         for locus in sorted(sample.molecules):
             peeled = model.resolve(sample.molecules[locus], locus)
-            for (snp, klass, allele, ce), reads in sorted(peeled.items(), key=lambda kv: -kv[1]):
+            # tie-break on the identity, not on dict order: _peel builds its result from a set, so
+            # equal-read rows came out in a different order every process and the file wouldn't
+            # diff against itself between runs
+            for (snp, klass, allele, ce), reads in sorted(
+                peeled.items(), key=lambda kv: (-kv[1], kv[0])
+            ):
                 out.write(f"{locus}\t{snp}\t{klass}\t{allele}\t{ce:g}\t{reads:g}\n")
 
 
