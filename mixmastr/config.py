@@ -60,8 +60,6 @@ class Config:
     isolation: int  # calibrate: min repeats between alleles when picking clean ones
 
     def __post_init__(self):
-        # names alone aren't enough - a value out of range is accepted and then quietly ruins
-        # every call downstream
         for name, (low, high) in LIMITS.items():
             value = getattr(self, name)
             if not isinstance(value, int | float) or isinstance(value, bool):
