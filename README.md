@@ -53,7 +53,7 @@ Written to `<out>/<mix>/`:
 | `molecules.tsv` | one row per identity: locus, snp_haplotype, structure_class, motif, CE, n_reads |
 | `peeled.tsv` | the same after stutter is folded into its parent |
 | `informative_snps.tsv` | which panel SNPs were usable at each locus |
-| `major_profile.tsv` | locus, allele1, allele2, method. `.` where the fit could not pin it |
+| `major_profile.tsv` | locus, allele1, allele2, method, then the flank haplotype and block counts each allele was called from. `.` where the fit could not pin it |
 | `minor_profile.tsv` | same for the minor contributor |
 | `possibilities.tsv` | for an unresolved locus, the genotypes it was choosing between |
 | `assignments.tsv` | which molecule each called allele came from |
@@ -78,6 +78,52 @@ it to exactly one, and dropped (and counted) otherwise. `peel` folds stutter wit
 (haplotype, block-pattern) branch, walking the block lattice rather than the number line. `QC`
 gives the contributor count, the sexes and the mixture ratio φ. `deconvolve` hands φ and 1−φ of
 the depth out over the peeled atoms.
+
+## Known limitations
+
+These are design limits of what is here, not bugs. Each one is a thing the tool does not do and
+the reason it does not do it yet.
+
+**Inference is least squares, not likelihood.** The fit picks the split whose predicted depths sit
+closest to the observed ones by squared error. There are no posteriors, no goodness-of-fit
+statistic, and no interval on any call, so `resolved` means "no rival split was within tolerance"
+rather than a stated confidence. A count likelihood exists on the `likelihood-fit` branch; it
+ranks worse than the SSE on these mixtures and is not wired in.
+
+**No likelihood ratio.** The tool reports genotypes, not weight of evidence, so it is not
+probabilistic genotyping in the SWGDAM sense. An LR needs the likelihood above, plus SNP-STR
+haplotype frequencies the repo does not ship.
+
+**φ is a point estimate, not a fitted parameter.** It is chosen by priority: Y first, then the
+informative-SNP ratio, then depth. All three are max-type and biased away from 0.5, which is worst
+exactly where deconvolution is hardest. On the 1:1 mixture, truth 0.5, they return 0.54, 0.58 and
+0.78. Genotypes are conditioned on that single number rather than marginalised over an interval.
+
+**Ambiguous reads are dropped, not shared.** A read whose flank bases do not pin it to exactly one
+haplotype is discarded and counted in `locus_status.tsv`. Base quality is not used, so a single
+miscalled base removes a read rather than down-weighting it.
+
+**The flank haplotype does not vote.** It branches the peel and it is written per allele in the
+profile, but the dosage fit sees depth alone. Weighting the haplotype marginal while ambiguous
+reads are still being thrown away would make the fit worse, so it waits on soft assignment.
+
+**Panel selection uses global MAF.** Superpopulation MAF would take usable in-amplicon sites from
+58 to 81 and loci with a candidate SNP from 21 to 26. Lowering the floor under the current
+informativeness test fills the haplotype with error columns, so this also waits on soft assignment.
+
+**Two contributors only.** All three φ estimators are structurally two-person, so the limit is not
+the genotype enumeration but the absence of any way to estimate a weight vector for more.
+
+**The contributor count is not model-based.** It comes from allele counts and the Y loci, with a
+flat 10 percent share floor rather than a test against the stutter-and-error null at each locus's
+depth. At the 1:9 mixture the minor sits at 0.04 of D13S317 and the two-person conclusion rests on
+the Y loci, where it reaches 0.10 to 0.19. A male-and-female 1:9 has no Y to fall back on.
+
+**Calibration is not independent of evaluation.** Stutter and amplification are measured on the
+same reference samples the tool is then scored against, so the numbers reported here are not a
+held-out estimate. `n_obs` counts libraries rather than people, three samples over nine barcodes,
+so the spread it reports is mostly replicate noise. Nothing records which basecaller produced the
+calibration data, and stutter is known to move with it.
 
 ## Tests
 
