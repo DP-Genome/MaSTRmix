@@ -4,6 +4,7 @@ import glob
 from collections import defaultdict
 
 from mixmastr import motif
+from mixmastr.calibrate import calibrate
 from mixmastr.stages.patterns import ANNOTATION, PREFIX
 
 
@@ -51,4 +52,22 @@ def test_the_calibration_tables_cover_the_same_loci():
     assert stutter <= amplification, (
         f"stutter rows with no amplification row: {stutter - amplification}"
     )
-    assert amplification - stutter == {"D19S433", "D3S1358", "PENTAD"}
+    # PENTAD is the one locus nothing can measure: all three references are heterozygous a single
+    # repeat apart there, so neither allele is clear of the other's stutter. naming the whole gap
+    # set instead pinned a stale table, and the test failed the moment anyone recalibrated.
+    assert amplification - stutter == {"PENTAD"}
+
+
+def test_the_shipped_stutter_table_is_what_the_calibrator_produces(tmp_path):
+    # the shipped table was written by an older calibrator: it carried DYS385, which the current
+    # code excludes, and was missing two loci the current code measures fine. anyone following the
+    # README's rebuild step got a different table from the one the results were produced with.
+    stutter_out = tmp_path / "stutter.tsv"
+    calibrate(
+        "assets/single_source/combined_summary_sup5.2.tsv",
+        stutter_out,
+        tmp_path / "amplification.tsv",
+    )
+    rebuilt = {line.split("\t")[0] for line in stutter_out.read_text().splitlines()[1:]}
+    shipped = {line.split("\t")[0] for line in open("config/stutter_ratios.tsv").readlines()[1:]}
+    assert rebuilt == shipped, f"shipped has {shipped - rebuilt}, rebuild has {rebuilt - shipped}"

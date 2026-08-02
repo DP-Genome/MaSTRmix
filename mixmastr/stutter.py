@@ -22,7 +22,9 @@ def neighbours(key, step):
     happens for a read whose motif didn't parse.
     """
     if isinstance(key, tuple):
-        return motif.neighbours(list(key), step)
+        blocks, ce = key
+        moved = motif.neighbours(list(blocks), step)
+        return [((vector, round(ce + step, 1)), weight) for vector, weight in moved]
     return [(round(key + step, 1), 1.0)]
 
 
@@ -106,7 +108,11 @@ class StutterModel:
         keys = {}
         for snp, klass, allele, ce, reads in molecules:
             blocks = motif.parse(allele)
-            key = tuple(blocks) if blocks else round(float(ce), 1)
+            # the length belongs in the key as well as the blocks. two catalogue contigs can spell
+            # the same block vector at different CE - D19S433 does at 13.2 and 14 - and keying on
+            # blocks alone merged them, so the locus's biggest peak was reported under whichever
+            # CE the last molecule row happened to carry.
+            key = (tuple(blocks), round(float(ce), 1)) if blocks else round(float(ce), 1)
             branches[(snp, klass)][key] += reads
             keys[(snp, klass, key)] = (allele, ce)
         alleles = {}

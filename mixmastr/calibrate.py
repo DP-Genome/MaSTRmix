@@ -17,7 +17,7 @@ import argparse
 import sys
 from collections import defaultdict
 from pathlib import Path
-from statistics import fmean, quantiles, stdev
+from statistics import fmean, median, quantiles, stdev
 
 from mixmastr import loci
 from mixmastr.io import load_truth
@@ -79,29 +79,73 @@ def observations(histograms, profiles, barcodes, min_gap=MIN_GAP):
         genotype = profiles[sample].get(locus.upper())
         if not genotype:
             continue
-        for parent_ce in _parents(genotype, locus, min_gap):
+        parents = _parents(genotype, locus, min_gap)
+        for parent_ce in parents:
             parent = histogram.get(parent_ce, 0.0)
             if parent <= 0:
                 continue  # can't take a ratio against an empty parent
-            minus[locus].append(histogram.get(round(parent_ce - 1.0, 1), 0.0) / parent)
-            plus[locus].append(histogram.get(round(parent_ce + 1.0, 1), 0.0) / parent)
-    return {locus: (minus[locus], plus[locus]) for locus in minus}
+            back, forward = _clean_directions(parent_ce, parents)
+            if back:
+                minus[locus].append(histogram.get(round(parent_ce - 1.0, 1), 0.0) / parent)
+            if forward:
+                plus[locus].append(histogram.get(round(parent_ce + 1.0, 1), 0.0) / parent)
+    return {locus: (minus[locus], plus[locus]) for locus in set(minus) | set(plus)}
+
+
+def _clean_directions(parent_ce, parents):
+    """(measure n-1, measure n+1) for this parent, given the other allele at the locus.
+
+    Two alleles exactly two repeats apart share a bin: the upper one's n-1 and the lower one's n+1
+    are the same peak, so whichever direction is read there gets both alleles' stutter and comes
+    out about twice its true size. It is only that one bin, so rather than throw the pair away
+    (which loses D19S433 and D3S1358 outright) each allele gives up the direction that points at
+    the other and keeps the one that nothing else lands in.
+    """
+    for other in parents:
+        if abs(other - parent_ce) == 2:
+            return (other > parent_ce, other < parent_ce)
+    return (True, True)
 
 
 def _calibrate_stutter(histograms, profiles, barcodes, min_gap):
     """Each locus measured on its own observations and nothing else."""
+    seen = observations(histograms, profiles, barcodes, min_gap)
+    floor_minus = _pooled(seen, 0)
+    floor_plus = _pooled(seen, 1)
+
     ratios = {}
-    for locus, (minus, plus) in observations(histograms, profiles, barcodes, min_gap).items():
-        if not minus:
+    for locus, (minus, plus) in seen.items():
+        if not minus and not plus:
             continue
         ratios[locus] = LocusStutter(
-            sr_minus=fmean(minus),
-            sr_plus=fmean(plus),
+            sr_minus=_rate(minus, floor_minus),
+            sr_plus=_rate(plus, floor_plus),
             sd_minus=stdev(minus) if len(minus) > 1 else 0.0,
             sd_plus=stdev(plus) if len(plus) > 1 else 0.0,
             n_obs=len(minus),
         )
     return StutterModel(ratios)
+
+
+def _rate(fractions, floor):
+    """The measured ratio, or the pooled one when this locus never saw that direction at all.
+
+    A locus whose observations are every one of them zero is not a locus with no stutter, it is a
+    locus whose bin is missing from the table - DYS393 has nine such observations. Writing 0.0
+    there is an assertion of certainty: the peel's band becomes 0, nothing in that direction is
+    ever explained, and the first stutter read is promoted to a real allele. At a single-source
+    homozygote that invents a second allele, and on a Y locus it inflates the male count.
+    """
+    if fractions and any(fractions):
+        return fmean(fractions)
+    return floor
+
+
+def _pooled(seen, direction):
+    # median over the loci that did measure this direction, so a locus with a hole in its data
+    # borrows a plausible number instead of claiming zero
+    rates = [fmean(pair[direction]) for pair in seen.values() if any(pair[direction])]
+    return median(rates) if rates else 0.0
 
 
 def _parents(genotype, locus, min_gap):
@@ -126,11 +170,17 @@ def _calibrate_amplification(histograms, barcodes=None):
     `barcodes` limits it to the ones that matched a profile being calibrated on. It has to follow
     the same restriction the stutter does: holding a person out of the stutter while still reading
     their libraries here would leave the calibration partly measured on the people being scored.
+
+    An excluded locus is left out of the denominator as well as the rows. classify drops it before
+    the pipeline ever counts depth, so counting its reads here made every share smaller than the
+    one the pipeline computes from the same run.
     """
     per_locus = defaultdict(float)
     per_barcode = defaultdict(float)
     for (barcode, locus), histogram in histograms.items():
         if barcodes is not None and barcode not in barcodes:
+            continue
+        if locus in loci.EXCLUDE:
             continue
         reads = sum(histogram.values())
         per_locus[(barcode, locus)] += reads
@@ -184,18 +234,28 @@ def _match_barcodes(histograms, profiles):
     matched = {}
     for barcode in sorted({b for b, _locus in histograms}):
         scores = dict.fromkeys(profiles, 0)
+        scored = dict.fromkeys(profiles, 0)
         for (this, locus), histogram in histograms.items():
             if this != barcode or not loci.is_autosomal(locus) or locus in loci.EXCLUDE:
                 continue
             called = _top_alleles(histogram)
             for sample, profile in profiles.items():
-                if profile.get(locus.upper()) == called:
+                if not profile.get(locus.upper()):
+                    continue  # this profile says nothing here, so it cannot agree or disagree
+                scored[sample] += 1
+                if profile[locus.upper()] == called:
                     scores[sample] += 1
+        if not scores:
+            continue  # no profiles to match against, so nothing can be said about this barcode
         best = max(scores, key=scores.get)
-        # a real match agrees nearly everywhere; chance agreement is a couple of loci
-        if scores[best] >= 0.8 * sum(
-            1 for (b, locus) in histograms if b == barcode and loci.is_autosomal(locus)
-        ):
+        rivals = [scores[s] for s in scores if s != best]
+        # judge a profile on the loci it and this barcode both cover, not on the whole panel.
+        # counting every panel locus meant a profile covering less than 80% of the panel could
+        # never clear the bar however well it agreed, and both tables came out empty. a real match
+        # also beats every other profile outright - here it is 22 against 2 - so requiring that
+        # rules out a thin profile matching by luck without inventing a minimum panel size.
+        agrees = scored[best] and scores[best] >= 0.8 * scored[best]
+        if agrees and (not rivals or scores[best] > max(rivals)):
             matched[barcode] = best
     return matched
 

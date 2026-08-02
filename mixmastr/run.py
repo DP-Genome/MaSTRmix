@@ -12,7 +12,7 @@ import sys
 from dataclasses import asdict, replace
 from pathlib import Path
 
-from mixmastr import __version__
+from mixmastr import __version__, loci
 from mixmastr.axes import AXIS_HEADER, axis_table
 from mixmastr.config import Config
 from mixmastr.deconvolve import assignments, called_identities, deconvolve, possibilities
@@ -41,6 +41,10 @@ def run_pipeline(mix, mixture_dir, assets, config):
     """Chain the five stages for one mixture and hand back (molecule_rows, informative_rows,
     locus_status, axis_rows)."""
     panel = f"{assets}/panels/final_panel_hg38.tsv"
+    # learn each locus's chromosome before anything asks whether a locus is a Y. the name rule
+    # loci.py falls back on only fits this panel's spellings.
+    known = loci.load_chromosomes(f"{assets}/database/DB.bed")
+    print(f"chromosome map: {known} loci")
     classify_rows, status = classify(f"{mixture_dir}/iso", f"{assets}/database/loci", mix, config)
     # measure the structure axis while the full contig names are still here - classify collapses
     # them to a coarse label on the way out, so this is the last point the motif exists

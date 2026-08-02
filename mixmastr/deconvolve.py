@@ -42,14 +42,15 @@ def candidate_alleles(sample, model, config, locus):
     if sample.depth.get(locus, 0) <= 0:
         return []
     atoms = model.resolve(sample.molecules[locus], locus)
-    # divide by what the peel actually accounted for, not the raw depth. they're the same now
-    # that the peel keeps all its reads, but the fit predicts shares adding to 1, so if the
-    # denominator is ever the bigger number every locus starts out with error in it.
-    modelled = sum(atoms.values())
-    if modelled <= 0:
-        return []
     ordered = sorted(atoms.items(), key=lambda kv: (-kv[1], kv[0]))[: config.max_candidates]
-    return [(identity, reads / modelled) for identity, reads in ordered]
+    # divide by what the fit is actually given, not by every atom the peel produced. the split it
+    # scores against predicts shares adding to 1, so dividing by the untruncated total left the
+    # observed vector short by whatever the discarded tail held - 7% at D21S11, 5% at FGA - and
+    # the fit wore that as residual at exactly the loci with the busiest stutter tails.
+    kept = sum(reads for _identity, reads in ordered)
+    if kept <= 0:
+        return []
+    return [(identity, reads / kept) for identity, reads in ordered]
 
 
 def minor_possibilities(sample, model, config, phi, major, n_males=2, n_females=0):

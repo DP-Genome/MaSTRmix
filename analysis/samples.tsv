@@ -1,0 +1,12 @@
+# barcode to sample, plus the truth profile each sample is scored against.
+# short codes keep the mixture names readable; nothing in the code knows them.
+barcode	sample	truth
+barcode10	C	DNA007
+barcode11	C	DNA007
+barcode12	C	DNA007
+barcode13	P	2800M
+barcode14	P	2800M
+barcode15	P	2800M
+barcode16	T	NISTC
+barcode17	T	NISTC
+barcode18	T	NISTC

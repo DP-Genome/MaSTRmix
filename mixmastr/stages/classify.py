@@ -108,6 +108,13 @@ def _remap(bam, ref, threads, stats):
         yield from align.stdout
         feeder.join()
         align.wait()
+        # if the aligner died the feeder stopped reading, and samtools is still sitting on a full
+        # pipe with nowhere to put the rest. closing the read end gives it EPIPE so it can exit;
+        # without this the wait below never returns and the run hangs instead of reporting why.
+        try:
+            fastq.stdout.close()
+        except OSError:
+            pass
         fastq.wait()
 
         # only now, once the reads are all out, check that nothing failed on the way

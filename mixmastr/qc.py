@@ -15,6 +15,10 @@ from mixmastr.peaks import call_alleles
 AMELX = ("chrX", 11_296_000, 11_297_500)
 AMELY = ("chrY", 6_869_000, 6_870_500)
 
+# how much the misfit has to move across the phi grid before the fit is believed. below this the
+# surface is flat and the loci simply do not discriminate.
+FLAT = 1e-9
+
 # how qc picks phi for a two-person mix, config.ratio_priority:
 #   "Y"           - the haploid Y ratio when it applies (two men, no female), else the depth fit
 #   "informative" - the flank-SNP (autosomal informative) ratio first, else the depth fit; Y is not run
@@ -120,10 +124,11 @@ def qc(sample, model, config, amelogenin=None):
         else:
             source = "none"
         # near 1:1 the Y ratio runs high (we always take the taller peak as the major), so use
-        # the depth fit there and just flag it as balanced
-        if phi is not None and abs(phi - 0.5) < config.balanced:
-            phi = depth if depth is not None else phi
-            source = "balanced"
+        # the depth fit there and just flag it as balanced. only when the depth fit actually said
+        # something - relabelling on a fit that carries no information turned a skewed mixture
+        # into a 50/50 split.
+        if phi is not None and depth is not None and abs(phi - 0.5) < config.balanced:
+            phi, ci, source = depth, (depth, depth), "balanced"
 
     return SampleQC(n_contributors, n_males, n_females, phi, ci, source, y, inf, depth)
 
@@ -220,7 +225,15 @@ def _autosomal_depth_ratio(sample, model, config):
             total += best
         return total
 
-    return min((0.50 + 0.005 * i for i in range(101)), key=misfit)
+    grid = [0.50 + 0.005 * i for i in range(101)]
+    scores = [misfit(phi) for phi in grid]
+    # a flat surface means the loci here cannot tell one ratio from another: every genotype pair
+    # the search allows fits every phi equally well. min() would still return the first grid point
+    # and hand back 0.5, which reads as "balanced" when it means "no information", and a genuinely
+    # skewed mixture then gets split down the middle. say nothing instead.
+    if max(scores) - min(scores) < FLAT:
+        return None
+    return grid[scores.index(min(scores))]
 
 
 def _male_fraction(amelogenin):
