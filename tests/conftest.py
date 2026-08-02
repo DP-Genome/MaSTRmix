@@ -25,7 +25,5 @@ def default_config(**overrides):
         "balanced": 0.05,
         "amel_min_mapq": 20,
         "ratio_priority": "Y",
-        "allele_fraction": 0.40,
-        "isolation": 2,
     }
     return Config(**{**values, **overrides})

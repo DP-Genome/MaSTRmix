@@ -26,8 +26,6 @@ LIMITS = {
     "female_cutoff": (0.0, 1.0),
     "balanced": (0.0, 0.5),
     "amel_min_mapq": (0, 60),
-    "allele_fraction": (0.0, 1.0),
-    "isolation": (1, 20),
 }
 
 RATIO_SOURCES = ("Y", "informative")
@@ -56,8 +54,6 @@ class Config:
     balanced: float  # within this of 0.5 it's ~1:1 and major/minor stops meaning anything
     amel_min_mapq: int  # min mapping quality for an amelogenin read
     ratio_priority: str  # which phi estimator leads: "Y" or "informative"
-    allele_fraction: float  # calibrate: a peak this tall vs the tallest is an allele, not stutter
-    isolation: int  # calibrate: min repeats between alleles when picking clean ones
 
     def __post_init__(self):
         for name, (low, high) in LIMITS.items():

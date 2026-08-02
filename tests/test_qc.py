@@ -158,10 +158,14 @@ SINGLE_SOURCE = (
 def test_calibrate_builds_both_tables_with_the_iqr_mean(tmp_path):
     source = tmp_path / "single_source.tsv"
     source.write_text(SINGLE_SOURCE)
+    # stutter is measured against known alleles, so calibration needs a profile to look them up in
+    truth = tmp_path / "truth"
+    truth.mkdir()
+    (truth / "SYNTH.tsv").write_text("AAA\t12\t12\nBBB\t12\t12\n")
     stutter_out = tmp_path / "stutter.tsv"
     amp_out = tmp_path / "amp.tsv"
 
-    n_stutter, n_amp = calibrate(source, stutter_out, amp_out, default_config())
+    n_stutter, n_amp = calibrate(source, stutter_out, amp_out, truth)
 
     assert (n_stutter, n_amp) == (2, 2)
     assert stutter_out.exists() and amp_out.exists()

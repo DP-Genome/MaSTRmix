@@ -31,8 +31,4 @@ balanced = 0.05     # within this of 0.5 it's ~1:1 and major/minor stops meaning
 amel_min_mapq = 20  # min mapping quality for an amelogenin read
 ratio_priority = "Y"  # which phi estimator leads: "Y" or "informative"
 
-# --- calibrate ---
-allele_fraction = 0.40  # a peak this tall vs the tallest is a real allele, not stutter
-isolation = 2       # min repeats between alleles when picking clean ones to calibrate on
-
 threads = 16        # minimap2 / samtools threads
