@@ -86,7 +86,7 @@ class StutterModel:
                     f"{s.sd_minus:.4f}\t{s.sd_plus:.4f}\t{s.n_obs}\n"
                 )
 
-    def resolve(self, molecules, locus):
+    def resolve(self, molecules, locus, ledger=None):
         """Peel stutter inside each (SNP haplotype, structure class) branch of a locus.
 
         molecules is [(snp, structure_class, allele, ce, reads), ...] for one locus. this is the
@@ -99,6 +99,9 @@ class StutterModel:
         length but different block counts stay apart - which is the whole reason for keeping the
         motif. Where the motif didn't parse we fall back to peeling on CE, which is what the
         tool did everywhere before.
+
+        pass a list as `ledger` and every move comes back as
+        (branch, from_identity, to_identity, reads) - which peak gave reads to which allele.
         """
         branches = defaultdict(lambda: defaultdict(float))
         keys = {}
@@ -109,12 +112,16 @@ class StutterModel:
             keys[(snp, klass, key)] = (allele, ce)
         alleles = {}
         for (snp, klass), histogram in branches.items():
-            for key, reads in self._peel(histogram, locus).items():
+            moves = [] if ledger is not None else None
+            for key, reads in self._peel(histogram, locus, moves).items():
                 allele, ce = keys[(snp, klass, key)]
                 alleles[(snp, klass, allele, ce)] = reads
+            for source, target, moved in moves or ():
+                ledger.append(((snp, klass), keys[(snp, klass, source)],
+                               keys[(snp, klass, target)], moved))
         return alleles
 
-    def _peel(self, histogram, locus):
+    def _peel(self, histogram, locus, moves=None):
         """Fold stutter into its parent allele in two single passes, so nothing re-peels.
 
         Pass 1 classifies each peak tallest-first: a peak is a real allele unless the reads it
@@ -202,6 +209,9 @@ class StutterModel:
                 claims = {parent: 1.0 for parent in claims}  # both ratios zero, just split evenly
                 total = float(len(claims))
             for parent, weight in claims.items():
-                counts[parent] += residue * weight / total
+                share = residue * weight / total
+                counts[parent] += share
+                if moves is not None and share:
+                    moves.append((key, parent, share))
             counts[key] = 0.0
         return {key: counts[key] for key in real}
