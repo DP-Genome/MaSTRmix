@@ -1,0 +1,178 @@
+"""Reading the flank SNPs: which panel sites count as flanks, and which reads get to speak.
+
+The bam is built here rather than committed. It is a dozen reads over one made-up contig, which
+is quicker to read than a binary fixture and cannot drift away from what the tests claim is in it.
+"""
+
+import pysam
+import pytest
+
+from mixmastr import loci
+from mixmastr.stages.flank_snps import flank_snps, load_flank_snps, load_str_spans
+from tests.conftest import default_config
+
+# the repeat sits at bed 200-260, so in 1-based terms it covers 201 through 260
+SPAN_START, SPAN_END = 200, 260
+CONTIG, LENGTH = "chr1", 1000
+
+
+def config(**overrides):
+    return default_config(**overrides)
+
+
+def bed(tmp_path, locus="AUT0"):
+    path = tmp_path / "DB.bed"
+    path.write_text(f"{CONTIG}\t{SPAN_START}\t{SPAN_END}\t{locus}\n")
+    return str(path)
+
+
+def panel(tmp_path, rows):
+    """rows are (locus, pos, maf) - the columns load_flank_snps actually reads."""
+    path = tmp_path / "panel.tsv"
+    header = "locus\tchr_hg38\tpos_hg38\tMAF_global\trsid\tref\talt\n"
+    body = "".join(f"{lo}\t{CONTIG}\t{pos}\t{maf}\trs{pos}\tA\tT\n" for lo, pos, maf in rows)
+    path.write_text(header + body)
+    return str(path)
+
+
+def make_bam(tmp_path, reads, index=True, contig=CONTIG):
+    """reads are (name, flag, start, cigar, sequence, mapq). Coordinate order is the caller's job."""
+    path = tmp_path / "genome.bam"
+    header = {"HD": {"VN": "1.6", "SO": "coordinate"}, "SQ": [{"SN": contig, "LN": LENGTH}]}
+    with pysam.AlignmentFile(str(path), "wb", header=header) as out:
+        for name, flag, start, cigar, sequence, mapq in reads:
+            record = pysam.AlignedSegment()
+            record.query_name = name
+            record.query_sequence = sequence
+            record.flag = flag
+            record.reference_id = 0
+            record.reference_start = start
+            record.mapping_quality = mapq
+            record.cigartuples = cigar
+            record.query_qualities = pysam.qualitystring_to_array("I" * len(sequence))
+            out.write(record)
+    if index:
+        pysam.index(str(path))
+    return str(path)
+
+
+def spanning(name, base, flag=0, mapq=60, start=100):
+    # 60 matched bases from 0-based 100, so the read covers 1-based 101 through 160. `base` lands
+    # at 1-based 150.
+    sequence = "A" * 49 + base + "A" * 10
+    return (name, flag, start, [(0, len(sequence))], sequence, mapq)
+
+
+def bases_at(rows, pos=150):
+    return sorted(row[7] for row in rows if row[3] == pos)
+
+
+# --- which panel sites count as flanks ---
+
+
+def test_the_bed_span_is_read_as_written(tmp_path):
+    assert load_str_spans(bed(tmp_path)) == {"AUT0": (SPAN_START, SPAN_END)}
+
+
+def test_a_snp_on_the_base_before_the_repeat_is_a_flank(tmp_path):
+    # bed starts are 0-based and pos is 1-based, so 1-based 200 is the base before a repeat that
+    # starts at bed 200. counting it as inside dropped a usable SNP at D1S1656.
+    spans = load_str_spans(bed(tmp_path))
+    kept = load_flank_snps(panel(tmp_path, [("AUT0", SPAN_START, 0.3)]), spans, config())
+    assert [snp[2] for snp in kept] == [SPAN_START]
+
+
+def test_a_snp_on_the_first_repeat_base_is_inside(tmp_path):
+    spans = load_str_spans(bed(tmp_path))
+    assert load_flank_snps(panel(tmp_path, [("AUT0", SPAN_START + 1, 0.3)]), spans, config()) == []
+
+
+def test_a_snp_on_the_last_repeat_base_is_inside(tmp_path):
+    spans = load_str_spans(bed(tmp_path))
+    assert load_flank_snps(panel(tmp_path, [("AUT0", SPAN_END, 0.3)]), spans, config()) == []
+
+
+def test_a_snp_past_the_repeat_is_a_flank(tmp_path):
+    spans = load_str_spans(bed(tmp_path))
+    kept = load_flank_snps(panel(tmp_path, [("AUT0", SPAN_END + 1, 0.3)]), spans, config())
+    assert [snp[2] for snp in kept] == [SPAN_END + 1]
+
+
+def test_a_site_under_the_maf_floor_is_dropped(tmp_path):
+    spans = load_str_spans(bed(tmp_path))
+    rows = [("AUT0", 100, 0.3), ("AUT0", 110, 0.01)]
+    kept = load_flank_snps(panel(tmp_path, rows), spans, config(min_maf=0.05))
+    assert [snp[2] for snp in kept] == [100]
+
+
+def test_a_position_listed_twice_is_only_taken_once(tmp_path):
+    # the panel carries a row per locus-SNP pair, so one position can appear under two loci
+    spans = load_str_spans(bed(tmp_path))
+    rows = [("AUT0", 100, 0.3), ("AUT0", 100, 0.3)]
+    assert len(load_flank_snps(panel(tmp_path, rows), spans, config())) == 1
+
+
+def test_an_excluded_locus_contributes_nothing(tmp_path):
+    spans = load_str_spans(bed(tmp_path))
+    excluded = sorted(loci.EXCLUDE)[0]
+    kept = load_flank_snps(panel(tmp_path, [(excluded, 100, 0.3)]), spans, config())
+    assert kept == []
+
+
+# --- which reads get to speak ---
+
+
+def test_a_missing_bam_says_so_rather_than_failing_inside_pysam(tmp_path):
+    with pytest.raises(RuntimeError, match="genome bam not found"):
+        flank_snps(str(tmp_path / "nope.bam"), panel(tmp_path, []), bed(tmp_path), config())
+
+
+def test_an_unindexed_bam_says_which_command_fixes_it(tmp_path):
+    bam = make_bam(tmp_path, [spanning("r1", "T")], index=False)
+    with pytest.raises(RuntimeError, match="samtools index"):
+        flank_snps(bam, panel(tmp_path, [("AUT0", 150, 0.3)]), bed(tmp_path), config())
+
+
+def test_each_read_reports_its_own_base(tmp_path):
+    bam = make_bam(tmp_path, [spanning("r1", "T"), spanning("r2", "A"), spanning("r3", "T")])
+    rows = flank_snps(bam, panel(tmp_path, [("AUT0", 150, 0.3)]), bed(tmp_path), config())
+    assert bases_at(rows) == ["A", "T", "T"]
+
+
+def test_secondary_and_supplementary_alignments_do_not_vote(tmp_path):
+    # one read, one voice, or a read that maps twice counts twice toward the haplotype
+    reads = [spanning("r1", "T"), spanning("r2", "A", flag=0x100), spanning("r3", "A", flag=0x800)]
+    bam = make_bam(tmp_path, reads)
+    rows = flank_snps(bam, panel(tmp_path, [("AUT0", 150, 0.3)]), bed(tmp_path), config())
+    assert bases_at(rows) == ["T"]
+
+
+def test_a_read_below_the_mapping_quality_floor_is_skipped(tmp_path):
+    bam = make_bam(tmp_path, [spanning("r1", "T", mapq=60), spanning("r2", "A", mapq=5)])
+    rows = flank_snps(
+        bam, panel(tmp_path, [("AUT0", 150, 0.3)]), bed(tmp_path), config(min_mapq=20)
+    )
+    assert bases_at(rows) == ["T"]
+
+
+def test_the_floor_is_off_by_default(tmp_path):
+    bam = make_bam(tmp_path, [spanning("r1", "T", mapq=60), spanning("r2", "A", mapq=5)])
+    rows = flank_snps(bam, panel(tmp_path, [("AUT0", 150, 0.3)]), bed(tmp_path), config(min_mapq=0))
+    assert bases_at(rows) == ["A", "T"]
+
+
+def test_a_deleted_base_is_recorded_as_a_deletion_not_a_call(tmp_path):
+    # a deletion is missing data, and phasing treats it as such. reading it as a base would put
+    # the read in a haplotype of its own.
+    sequence = "A" * 59
+    deleted = ("r1", 0, 100, [(0, 49), (2, 1), (0, 10)], sequence, 60)
+    bam = make_bam(tmp_path, [deleted])
+    rows = flank_snps(bam, panel(tmp_path, [("AUT0", 150, 0.3)]), bed(tmp_path), config())
+    assert bases_at(rows) == ["-"]
+
+
+def test_a_snp_on_a_contig_the_bam_never_heard_of_is_skipped(tmp_path):
+    # the panel is genome-wide and a bam need not carry every contig in it
+    bam = make_bam(tmp_path, [spanning("r1", "T")], contig="chr9")
+    rows = flank_snps(bam, panel(tmp_path, [("AUT0", 150, 0.3)]), bed(tmp_path), config())
+    assert rows == []
