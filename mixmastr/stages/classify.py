@@ -133,8 +133,16 @@ def _remap(bam, ref, threads, stats):
         err_align.close()
 
 
-def _classify_locus(locus, bam, ref, threads, structures, stats):
-    for line in _remap(bam, ref, threads, stats):
+def _classify_locus(locus, bam, ref, threads, structures, stats, lines=None):
+    """Read the aligner's SAM and turn each primary record into a row.
+
+    `lines` is the SAM to read. It defaults to running the aligner, which is what the pipeline
+    wants; a test passes the lines in directly, since none of the decisions below need a
+    subprocess to make.
+    """
+    if lines is None:
+        lines = _remap(bam, ref, threads, stats)
+    for line in lines:
         if not line or line[0] == "@":
             continue
         parts = line.rstrip("\n").split("\t")
