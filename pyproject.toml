@@ -23,6 +23,7 @@ Source = "https://github.com/DP-Genome/MixMaSTR"
 [project.scripts]
 mixmastr = "mixmastr.run:main"
 mixmastr-calibrate = "mixmastr.calibrate:main"
+mixmastr-calibrate-grouped = "mixmastr.calibrate_grouped:main"
 
 [tool.setuptools]
 packages = ["mixmastr", "mixmastr.stages"]

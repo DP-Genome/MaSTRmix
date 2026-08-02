@@ -32,8 +32,20 @@ data:
 
     mixmastr-calibrate --single-source assets/single_source/combined_summary_sup5.2.tsv
 
-Stutter ratios come from alleles that sit alone (no neighbour within one repeat holding more than
-40% of them); amplification is each locus's share of a run's reads, as an interquartile mean.
+The single-source barcodes are known people, so the allele a peak belongs to is looked up in
+`assets/truth/` rather than guessed from peak heights. A Y locus is haploid and gives one clean
+parent, an autosomal homozygote gives one, and a heterozygote gives two unless its alleles sit
+within one repeat of each other, where each is standing in the other's stutter. Amplification is
+each locus's share of a run's reads, as an interquartile mean over barcodes.
+
+`--samples` picks which reference profiles to measure on, and dropping a profile drops that
+person's barcodes with it. That is how the calibration is held out from the people being scored:
+
+    mixmastr-calibrate --samples NISTC
+
+`mixmastr-calibrate-grouped` writes the same table with loci pooled by repeat unit length, for
+comparison. It is not what the pipeline loads by default.
+
 A locus with an amplification row but no stutter row is not called at all: with no ratio the peel
 does nothing and the stutter reaches the fit looking like a minor allele.
 
