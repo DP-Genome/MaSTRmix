@@ -1,0 +1,140 @@
+"""Build the stutter table with loci pooled by repeat unit length.
+
+The other calibrator measures every locus on its own observations. That is the right thing when a
+locus has enough of them, but it leaves PENTAD with no row at all - all three reference samples
+are heterozygous one repeat apart there, so nothing is measurable - and it gives DYS393 a forward
+ratio of exactly zero, because the single-source table has no n+1 bin for it.
+
+Slippage tracks the repeat unit far more than it tracks the locus: on this data the trinucleotides
+average 0.235, the tetranucleotides 0.109 and the pentanucleotides 0.043. So pooling every
+observation from loci that share a unit length gives a locus with thin or missing data a number
+from the right neighbourhood instead of no number, or a global average that would be roughly three
+times too high for a pentanucleotide.
+
+Writes one row per locus, each carrying its group's value, so the table drops straight into the
+pipeline in place of the per-locus one.
+
+    python -m mixmastr.calibrate_grouped --single-source assets/single_source/combined_summary_sup5.2.tsv
+"""
+
+import argparse
+import glob
+import statistics
+import sys
+from collections import defaultdict
+from pathlib import Path
+from statistics import fmean, stdev
+
+from mixmastr import loci, motif
+from mixmastr.calibrate import (
+    MIN_GAP,
+    _load_histograms,
+    _load_profiles,
+    _match_barcodes,
+    observations,
+)
+from mixmastr.stutter import LocusStutter, StutterModel
+
+
+def calibrate_grouped(
+    single_source_path,
+    stutter_out,
+    truth_dir="assets/truth",
+    loci_dir="assets/database/loci",
+    min_gap=MIN_GAP,
+):
+    """Pool the observations by repeat unit length and write one row per locus.
+    Returns (n_loci, n_groups)."""
+    histograms = _load_histograms(single_source_path)
+    profiles = _load_profiles(truth_dir)
+    barcodes = _match_barcodes(histograms, profiles)
+    seen = observations(histograms, profiles, barcodes, min_gap)
+
+    lengths = unit_lengths(loci_dir)
+    pooled_minus = defaultdict(list)
+    pooled_plus = defaultdict(list)
+    for locus, (minus, plus) in seen.items():
+        unit = lengths.get(locus)
+        if unit is None:
+            continue
+        pooled_minus[unit] += minus
+        pooled_plus[unit] += plus
+
+    groups = {}
+    for unit, minus in pooled_minus.items():
+        plus = pooled_plus[unit]
+        groups[unit] = LocusStutter(
+            sr_minus=fmean(minus),
+            sr_plus=fmean(plus) if plus else 0.0,
+            sd_minus=stdev(minus) if len(minus) > 1 else 0.0,
+            sd_plus=stdev(plus) if len(plus) > 1 else 0.0,
+            n_obs=len(minus),
+        )
+
+    # every locus in the catalogue gets its group's row, not only the ones with observations,
+    # so a locus like PENTAD that has none still ends up callable
+    ratios = {
+        locus: groups[unit]
+        for locus, unit in lengths.items()
+        if unit in groups and locus not in loci.EXCLUDE
+    }
+    StutterModel(ratios).to_tsv(stutter_out)
+    return len(ratios), len(groups)
+
+
+def unit_lengths(loci_dir):
+    """{locus: repeat unit length in bp}, read off the catalogue motifs.
+
+    A locus can spell more than one unit - D12S391 has AGAT and AGAC - but they are the same
+    length, so the modal length over every repeating block is the locus's unit.
+    """
+    lengths = {}
+    for path in sorted(glob.glob(f"{loci_dir}/*_Structure_Variant.tsv")):
+        seen = []
+        for line in open(path).readlines()[1:]:
+            fields = line.rstrip("\n").split("\t")
+            if len(fields) < 4 or fields[0] == "Locus":
+                continue
+            blocks = motif.parse(fields[1])
+            if blocks:
+                # a block that appears once is punctuation, not the repeat being counted
+                seen += [len(unit) for unit, count in blocks if count > 1]
+        if seen:
+            lengths[Path(path).name.replace("_Structure_Variant.tsv", "")] = statistics.mode(seen)
+    return lengths
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        prog="mixmastr-calibrate-grouped",
+        description="build the stutter table with loci pooled by repeat unit length",
+    )
+    parser.add_argument(
+        "--single-source",
+        default="assets/single_source/combined_summary_sup5.2.tsv",
+        help="single-source read-count table (Barcode, Locus, CE_Number, RawCounts, ...)",
+    )
+    parser.add_argument("--stutter-out", default="config/stutter_ratios_grouped.tsv")
+    parser.add_argument("--truth", default="assets/truth", help="dir of per-sample truth profiles")
+    parser.add_argument("--loci", default="assets/database/loci", help="dir of the locus catalogue")
+    parser.add_argument(
+        "--min-gap",
+        type=int,
+        default=MIN_GAP,
+        help="min repeats between two heterozygous alleles to measure either",
+    )
+    args = parser.parse_args()
+
+    source = Path(args.single_source)
+    if not source.exists():
+        print(f"single-source table not found: {source}", file=sys.stderr)
+        sys.exit(1)
+
+    n_loci, n_groups = calibrate_grouped(
+        source, args.stutter_out, args.truth, args.loci, args.min_gap
+    )
+    print(f"{n_loci} loci over {n_groups} unit-length groups -> {args.stutter_out}")
+
+
+if __name__ == "__main__":
+    main()
