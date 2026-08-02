@@ -1,5 +1,11 @@
 """per-read base at each flanking SNP: pileup the whole-genome bam at every panel SNP that
-sits outside its STR repeat."""
+sits outside its STR repeat.
+
+two quality gates, both off by default. they do filter - Q20 drops 14% of the observations here
+and MAPQ 20 another 0.6% - but every setting gives the same calls, because min_hap_support
+absorbs the same reads downstream anyway. worth having for a run where the mapping is dirtier
+than this one.
+"""
 
 import os
 
@@ -9,7 +15,9 @@ from mixmastr import loci
 
 
 def load_str_spans(db_bed):
-    # locus -> (start, end) of the STR repeat, so we can skip SNPs inside it
+    # locus -> (start, end) of the STR repeat, so we can skip SNPs inside it.
+    # bed as written: start is 0-based, end is 1-based, so the repeat covers the 1-based
+    # positions start+1 through end
     spans = {}
     with open(db_bed) as handle:
         for line in handle:
@@ -28,7 +36,9 @@ def load_flank_snps(panel_path, spans, config):
             locus = f[col["locus"]]
             chrom, pos = f[col["chr_hg38"]], f[col["pos_hg38"]]
             span = spans.get(locus.upper())
-            in_str = span and span[0] <= int(pos) <= span[1]
+            # pos is 1-based, the span's start is 0-based, so a SNP at pos == start sits one base
+            # to the left of the repeat and is a flank. <= counted it as inside and dropped it
+            in_str = span and span[0] < int(pos) <= span[1]
             maf_ok = float(f[col["MAF_global"]]) >= config.min_maf
             if locus in loci.EXCLUDE or in_str or not maf_ok or (chrom, pos) in seen:
                 continue
@@ -66,6 +76,10 @@ def flank_snps(genome_bam, panel_path, db_bed, config):
                 for pr in column.pileups:
                     read = pr.alignment
                     if read.is_secondary or read.is_supplementary:
+                        continue
+                    # a read that barely places here can't say anything about the haplotype. qc
+                    # already holds amelogenin to a mapping-quality floor and this stage held none.
+                    if read.mapping_quality < config.min_mapq:
                         continue
                     if pr.is_del or pr.is_refskip:
                         base = "-"

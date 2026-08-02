@@ -6,13 +6,30 @@ build-backend = "setuptools.build_meta"
 name = "mixmastr"
 version = "0.1.0"
 description = "SNP-anchored STR mixture deconvolution for ONT long reads"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.11"
+authors = [{ name = "Mohammad Alsuwaidi" }]
+keywords = ["forensics", "STR", "mixture deconvolution", "nanopore", "long reads"]
+dependencies = ["pysam>=0.22"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.6"]
+
+[project.urls]
+Source = "https://github.com/DP-Genome/MixMaSTR"
 
 [project.scripts]
 mixmastr = "mixmastr.run:main"
+mixmastr-calibrate = "mixmastr.calibrate:main"
 
 [tool.setuptools]
 packages = ["mixmastr", "mixmastr.stages"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
 
 [tool.black]
 line-length = 100

@@ -8,9 +8,11 @@ at the same length. only the informative SNPs go into the haplotype.
 
 a position a read doesn't have - "." not covered, "-" a deletion - is missing, not a value. it
 used to go into the string as a character, so a read that agreed with every base it did see
-still ended up in a branch of its own. now it gets shared over the haplotypes it could still be.
-D7S820 was coming out with 25 haplotypes for two people, and the major's deletion shadow (8.5%
-of the locus) was bigger than a real minor haplotype (2.0%).
+still ended up in a branch of its own, and D7S820 came out with 25 haplotypes for two people.
+
+now a read is kept only when the bases it did see pin it to exactly one real haplotype. one
+that is still ambiguous is dropped and counted rather than shared over the haplotypes it might
+have come from, so the counts stay whole.
 """
 
 from collections import Counter, defaultdict
@@ -19,11 +21,13 @@ from mixmastr import motif
 
 
 def phasing(pattern_rows, legend_rows, config):
-    """(molecule_rows, informative_rows).
+    """(molecule_rows, informative_rows, dropped).
 
     molecule_rows:    (locus, snp_haplotype, structure_class, motif, CE, n_reads)
     informative_rows: (locus, index, pos, rsid, ref, alt)
+    dropped:          {locus: reads whose flank haplotype stayed ambiguous}
     """
+    dropped = Counter()
     reads = defaultdict(list)
     for _read_id, locus, ce, motif_text, _kind, pattern in pattern_rows:
         # the block pattern branches the peel, the block counts are the atom identity. the
@@ -45,54 +49,55 @@ def phasing(pattern_rows, legend_rows, config):
             pos, rsid, ref, alt = legend[locus][i]
             informative_rows.append((locus, i, pos, rsid, ref, alt))
 
-        molecules = defaultdict(float)
+        molecules = Counter()
         if not informative:
             for ce, klass, allele, _pattern in rows:
-                molecules[(".", klass, allele, ce)] += 1.0
+                molecules[(".", klass, allele, ce)] += 1
         else:
             observed = ["".join(pattern[i] for i in informative) for *_rest, pattern in rows]
-            weights = _assign(Counter(observed), config)
+            belongs = _assign(Counter(observed), config)
             for (ce, klass, allele, _pattern), hap in zip(rows, observed, strict=True):
-                for target, share in weights[hap].items():
-                    molecules[(target, klass, allele, ce)] += share
+                target = belongs[hap]
+                if target is None:
+                    dropped[locus] += 1
+                    continue
+                molecules[(target, klass, allele, ce)] += 1
         for (hap, klass, allele, ce), n in molecules.items():
             if n > 0:
-                molecule_rows.append((locus, hap, klass, allele, ce, round(n, 4)))
+                molecule_rows.append((locus, hap, klass, allele, ce, n))
 
     molecule_rows.sort(key=lambda r: (r[0], r[1], -r[5]))
-    return molecule_rows, informative_rows
+    return molecule_rows, informative_rows, dict(dropped)
 
 
 MISSING = ".-"
 
 
-def _assign(counts, config):
-    """observed haplotype -> {real haplotype: share of the read}.
-
-    a haplotype is real if it was called outright on at least min_hap_support of the locus.
-    anything else - a read with a gap, or the one-off string a wrong base call makes - is shared
-    over the real ones it could have come from, by how much depth they hold.
-    """
+def _real_haplotypes(counts, config):
+    # a haplotype is real if it was called outright on at least min_hap_support of the locus
     total = sum(counts.values())
     concrete = {h: n for h, n in counts.items() if not set(h) & set(MISSING)}
-    real = {h: n for h, n in concrete.items() if n >= config.min_hap_support * total}
-    if not real:
-        return {h: {h: 1.0} for h in counts}  # nothing solid to fall back on, leave them alone
+    return {h: n for h, n in concrete.items() if n >= config.min_hap_support * total}
 
-    weights = {}
+
+def _assign(counts, config):
+    """observed haplotype -> the real haplotype it belongs to, or None if we cannot say.
+
+    Kept only when the bases the read did see are compatible with exactly one real haplotype.
+    Compatible with several means the evidence doesn't pin it; compatible with none means a base
+    disagrees with every real haplotype, i.e. a miscall. Neither gets assigned.
+    """
+    real = _real_haplotypes(counts, config)
+    if not real:
+        return {h: h for h in counts}  # nothing solid to judge against, keep them as they are
+    out = {}
     for hap in counts:
         if hap in real:
-            weights[hap] = {hap: 1.0}
+            out[hap] = hap
             continue
         targets = [h for h in real if _compatible(hap, h)]
-        if not targets:
-            # a called base disagrees with every real haplotype, so it's a miscall rather than a
-            # gap. put it with whichever it is closest to.
-            nearest = min(_mismatches(hap, h) for h in real)
-            targets = [h for h in real if _mismatches(hap, h) == nearest]
-        mass = sum(real[h] for h in targets)
-        weights[hap] = {h: real[h] / mass for h in targets}
-    return weights
+        out[hap] = targets[0] if len(targets) == 1 else None
+    return out
 
 
 def _compatible(observed, candidate):
@@ -100,11 +105,6 @@ def _compatible(observed, candidate):
     return all(
         seen in MISSING or seen == base for seen, base in zip(observed, candidate, strict=True)
     )
-
-
-def _mismatches(observed, candidate):
-    pairs = zip(observed, candidate, strict=True)
-    return sum(1 for seen, base in pairs if seen not in MISSING and seen != base)
 
 
 def _informative_positions(rows, n_positions, config):

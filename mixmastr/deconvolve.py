@@ -27,25 +27,14 @@ SCORER = "sse"
 # over-confident at these depths; a finite value is the dirichlet-multinomial.
 CONCENTRATION = None
 
-# two people make at most four real alleles at a locus, so the biggest few atoms are the real
-# ones and everything smaller is stutter or noise. I keep the top handful (leaving room for a
-# minor possibility or two) rather than pick an arbitrary depth threshold.
-MAX_CANDIDATES = 8
 
-# a genotype whose split fits within this residual of the best is a near-tie: the contributor
-# can't be pinned to one genotype, so its call is reported "unresolved" rather than "resolved".
-# swept against truth on the three skewed mixtures, 120 minor calls: 0.015 gave 71 correct /
-# 6 wrong / 43 unresolved, 0.0075 gives 82 / 7 / 31. eleven more calls for one more mistake, and
-# most of it is the Y at 1:9 (11 -> 17). 0.004 gets six more again but the error rate goes from
-# 8% to 9.3%. only three samples behind this, so it means "0.015 was too loose", not a fitted value.
-TOLERANCE = 0.0075
-
-# the same window for the likelihood scorer, in log units: a genotype is a near-tie if it is
-# within about 10x as likely as the best one.
+# the near-tie window for the likelihood scorer, in log units: a genotype is a near-tie if it is
+# within about 10x as likely as the best one. the sse scorer's window is config.tolerance, which
+# is in residual units and means nothing here, so the two are not interchangeable.
 LOG_TOLERANCE = 2.3
 
 
-def deconvolve(sample, model, phi, n_males=2, n_females=0):
+def deconvolve(sample, model, config, phi, n_males=2, n_females=0):
     """Return four dicts keyed by locus: the major profile, the minor profile, and a per-contributor
     call status for each ("resolved", "unresolved" when a near-tie means the fit can't uniquely pin
     that contributor's genotype, or "not applicable" when they have no chromosome here). Autosomal
@@ -54,14 +43,14 @@ def deconvolve(sample, model, phi, n_males=2, n_females=0):
     phi = _clamp(phi)
     major, minor, major_method, minor_method = {}, {}, {}, {}
     for locus in sample.molecules:
-        call = _call_locus(sample, model, locus, phi, n_males, n_females)
+        call = _call_locus(sample, model, config, locus, phi, n_males, n_females)
         if call is not None:
             major[locus], minor[locus], major_method[locus], minor_method[locus] = call
     return major, minor, major_method, minor_method
 
 
-def candidate_alleles(sample, model, locus):
-    """The peeled atoms with the most reads at this locus (top MAX_CANDIDATES), each as
+def candidate_alleles(sample, model, config, locus):
+    """The peeled atoms with the most reads at this locus (top config.max_candidates), each as
     ((snp, structure class, motif, ce) identity, share of locus depth), biggest first. Two people make
     at most four real alleles, so the top few atoms are the real ones and the rest is stutter or
     noise - no depth threshold needed, the count of people is the cutoff."""
@@ -74,25 +63,25 @@ def candidate_alleles(sample, model, locus):
     modelled = sum(atoms.values())
     if modelled <= 0:
         return []
-    ordered = sorted(atoms.items(), key=lambda kv: (-kv[1], kv[0]))[:MAX_CANDIDATES]
+    ordered = sorted(atoms.items(), key=lambda kv: (-kv[1], kv[0]))[: config.max_candidates]
     return [(identity, reads / modelled) for identity, reads in ordered]
 
 
-def minor_possibilities(sample, model, phi, major, n_males=2, n_females=0):
+def minor_possibilities(sample, model, config, phi, major, n_males=2, n_females=0):
     """For loci where more than one minor genotype fits about as well, list the plausible minor
     genotypes with a short reason. Loci with a single clearly-best minor are left out."""
     phi = _clamp(phi)
     result = {}
     for locus in major:
         alternatives = _minor_alternatives(
-            sample, model, locus, phi, major[locus], n_males, n_females
+            sample, model, config, locus, phi, major[locus], n_males, n_females
         )
         if alternatives:
             result[locus] = alternatives
     return result
 
 
-def possibilities(sample, model, phi, major, n_males=2, n_females=0):
+def possibilities(sample, model, config, phi, major, n_males=2, n_females=0):
     """Both contributors' near-ties, keyed by locus, as (contributor, genotype, reason) rows.
 
     An unresolved contributor gets "." in the profile instead of one of several equally good
@@ -100,11 +89,11 @@ def possibilities(sample, model, phi, major, n_males=2, n_females=0):
     phi = _clamp(phi)
     result = {}
     for locus in major:
-        candidates = candidate_alleles(sample, model, locus)
+        candidates = candidate_alleles(sample, model, config, locus)
         ploidies = _ploidy_options(locus, n_males, n_females)
         if not candidates or not ploidies:
             continue
-        score, tolerance = _scorer(sample, model, locus, candidates)
+        score, tolerance = _scorer(sample, model, config, locus, candidates)
         rows = []
         for genotype in _plausible(candidates, ploidies, phi, "major", score, tolerance):
             rows.append(("major", genotype, _zygosity(genotype)))
@@ -116,6 +105,57 @@ def possibilities(sample, model, phi, major, n_males=2, n_females=0):
             sum(1 for who, _g, _r in rows if who == "minor") > 1
         ):
             result[locus] = rows
+    return result
+
+
+def assignments(sample, model, config, phi, n_males=2, n_females=0):
+    """Which molecule each called allele came from: {locus: [(contributor, identity, share)]}.
+
+    Same split _call_locus makes, but keeping the whole identity instead of just the CE.
+    """
+    phi = _clamp(phi)
+    result = {}
+    for locus in sample.molecules:
+        candidates = candidate_alleles(sample, model, config, locus)
+        ploidies = _ploidy_options(locus, n_males, n_females)
+        if not candidates or not ploidies:
+            continue
+        score, _tolerance = _scorer(sample, model, config, locus, candidates)
+        _best, major_slots, minor_slots = _best_split(candidates, ploidies, phi, score)
+        rows = []
+        for who, slots in (("major", major_slots), ("minor", minor_slots)):
+            for k in slots:
+                identity, share = candidates[k]
+                rows.append((who, identity, share))
+        if rows:
+            result[locus] = rows
+    return result
+
+
+def called_identities(sample, model, config, phi, n_males=2, n_females=0):
+    """{locus: {"major": [(snp, structure, ce), ...], "minor": [...]}}, in the profile's order.
+
+    The profile writes CE lengths, and a length is the one axis a length-only tool would also
+    have. This is what the length was called from: the flank haplotype and the block counts of
+    the atom each chromosome copy was matched to. Entry n lines up with allele n in the profile,
+    because both sort the copies by CE.
+    """
+    phi = _clamp(phi)
+    result = {}
+    for locus in sample.molecules:
+        candidates = candidate_alleles(sample, model, config, locus)
+        ploidies = _ploidy_options(locus, n_males, n_females)
+        if not candidates or not ploidies:
+            continue
+        score, _tolerance = _scorer(sample, model, config, locus, candidates)
+        _best, major_slots, minor_slots = _best_split(candidates, ploidies, phi, score)
+        entry = {}
+        for who, slots in (("major", major_slots), ("minor", minor_slots)):
+            ordered = sorted(slots, key=lambda k: candidates[k][0][3])
+            entry[who] = [
+                (candidates[k][0][0], candidates[k][0][2], candidates[k][0][3]) for k in ordered
+            ]
+        result[locus] = entry
     return result
 
 
@@ -143,11 +183,12 @@ def _ploidy_options(locus, n_males, n_females):
     return []
 
 
-def _scorer(sample, model, locus, candidates):
+def _scorer(sample, model, config, locus, candidates):
     """(score, tolerance) for this locus, where a lower score is a better split.
 
     The sum of squares asks how far the predicted shares are from the observed ones. The
-    likelihood asks how probable the raw counts are, so it also knows the depth.
+    likelihood asks how probable the raw counts are, so it also knows the depth. Each brings its
+    own near-tie window, because a residual and a log-likelihood are not the same units.
     """
     if SCORER == "loglik":
         observed = {}
@@ -157,15 +198,15 @@ def _scorer(sample, model, locus, candidates):
         return (lambda doses: -fit.loglik(doses, CONCENTRATION)), LOG_TOLERANCE
     shares = [share for _key, share in candidates]
     index = range(len(shares))
-    return (lambda doses: sum((shares[i] - doses[i]) ** 2 for i in index)), TOLERANCE
+    return (lambda doses: sum((shares[i] - doses[i]) ** 2 for i in index)), config.tolerance
 
 
-def _call_locus(sample, model, locus, phi, n_males, n_females):
-    candidates = candidate_alleles(sample, model, locus)
+def _call_locus(sample, model, config, locus, phi, n_males, n_females):
+    candidates = candidate_alleles(sample, model, config, locus)
     ploidies = _ploidy_options(locus, n_males, n_females)
     if not candidates or not ploidies:
         return None
-    score, tolerance = _scorer(sample, model, locus, candidates)
+    score, tolerance = _scorer(sample, model, config, locus, candidates)
     _best, major_slots, minor_slots = _best_split(candidates, ploidies, phi, score)
     # a genotype is the CE lengths of its chromosome copies (CE is the last field of the identity)
     major_geno = sorted(candidates[k][0][3] for k in major_slots)
@@ -242,12 +283,12 @@ def _score_splits(candidates, ploidy, phi, score):
             yield major_slots, minor_slots, score(predicted)
 
 
-def _minor_alternatives(sample, model, locus, phi, major_alleles, n_males=2, n_females=0):
-    candidates = candidate_alleles(sample, model, locus)
+def _minor_alternatives(sample, model, config, locus, phi, major_alleles, n_males=2, n_females=0):
+    candidates = candidate_alleles(sample, model, config, locus)
     ploidies = _ploidy_options(locus, n_males, n_females)
     if not candidates or not ploidies:
         return None
-    score, tolerance = _scorer(sample, model, locus, candidates)
+    score, tolerance = _scorer(sample, model, config, locus, candidates)
     plausible = _plausible(candidates, ploidies, phi, "minor", score, tolerance)
     if len(plausible) <= 1:
         return None  # one clear minor, nothing to flag

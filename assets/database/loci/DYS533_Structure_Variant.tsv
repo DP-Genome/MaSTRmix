@@ -1,8 +1,8 @@
-Locus	Full_Motif	CE	STRUCTURE_TYPE	Annotation
-DYS533	ATCT[9]	9	Simple	.
-DYS533	ATCT[10]	10	Simple	.
-DYS533	ATCT[11]	11	Simple	.
-DYS533	ATCT[8]GTCT[1]ATCT[2]	11	GTCT_interruption	.
-DYS533	ATCT[12]	12	Simple	.
-DYS533	ATCT[13]	13	Simple	.
-DYS533	ATCT[14]	14	Simple	.
+Locus	Full_Motif	CE	STRUCTURE_TYPE	Annotation	LUS
+DYS533	[ATCT]9	9	Simple	.	9
+DYS533	[ATCT]10	10	Simple	.	10
+DYS533	[ATCT]11	11	Simple	.	11
+DYS533	[ATCT]8_[GTCT]1_[ATCT]2	11	GTCT_interruption	.	8
+DYS533	[ATCT]12	12	Simple	.	12
+DYS533	[ATCT]13	13	Simple	.	13
+DYS533	[ATCT]14	14	Simple	.	14

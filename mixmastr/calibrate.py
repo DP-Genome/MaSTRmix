@@ -17,23 +17,32 @@ import argparse
 import sys
 from collections import defaultdict
 from pathlib import Path
-from statistics import fmean, pstdev, quantiles
+from statistics import fmean, quantiles, stdev
 
+from mixmastr import loci
+from mixmastr.io import load_truth
 from mixmastr.qc import AmplificationBaseline
 from mixmastr.stutter import LocusStutter, StutterModel
 
-# stutter-calibration settings (only the measuring uses these; peeling's own knobs live in stutter.py)
-ALLELE_FRACTION = 0.40  # a peak at least this tall (vs the tallest) is a real allele, not stutter
-ISOLATION = 2  # min distance between alleles when I pick clean ones to calibrate stutter on
+# the combined file is the pipeline's; calibration wants one profile per known sample
+COMBINED = "truth_profiles.tsv"
+
+# two heterozygous alleles closer than this are each sitting in the other's stutter, so neither
+# can be measured against. a calibration setting, not a pipeline one - the pipeline never reads it.
+MIN_GAP = 2
 
 
-def calibrate(single_source_path, stutter_out, amplification_out):
+def calibrate(
+    single_source_path, stutter_out, amplification_out, truth_dir="assets/truth", min_gap=MIN_GAP
+):
     """Calibrate both reference tables from one single-source table and write them out.
     Returns (n_stutter_loci, n_amplification_loci) so callers can report what was built."""
     # load the read-count histograms once and hand them to both calibrations
     histograms = _load_histograms(single_source_path)
+    profiles = _load_profiles(truth_dir)
+    barcodes = _match_barcodes(histograms, profiles)
 
-    stutter = _calibrate_stutter(histograms)
+    stutter = _calibrate_stutter(histograms, profiles, barcodes, min_gap)
     stutter.to_tsv(stutter_out)
 
     amplification = _calibrate_amplification(histograms)
@@ -42,31 +51,62 @@ def calibrate(single_source_path, stutter_out, amplification_out):
     return len(stutter.ratios), len(amplification.shares)
 
 
-def _calibrate_stutter(histograms):
-    """Measure each locus's n-1/n+1 stutter ratios (and their spread) from the single-source
-    histograms, and return a StutterModel. Only isolated clean alleles are used, so a neighbour's
-    own stutter can't pollute the reading."""
+def observations(histograms, profiles, barcodes, min_gap=MIN_GAP):
+    """{locus: (n-1 fractions, n+1 fractions)} measured against known alleles.
+
+    These are known samples, so the allele a peak belongs to is looked up rather than guessed.
+    Guessing it from peak heights is what broke DYS481: its stutter runs near 0.45 of the parent,
+    so the n-1 peak read as a second allele, the pair looked un-isolated and was thrown out. Six
+    of nine barcodes went, and they were the six with the highest ratios, which left a ratio that
+    was too low, a spread that was too tight, and an n that was too small - all from one cause.
+    """
     minus = defaultdict(list)
     plus = defaultdict(list)
-    for (_barcode, locus), histogram in histograms.items():
-        for allele in _isolated_alleles(histogram):
-            parent = histogram[allele]
+    for (barcode, locus), histogram in histograms.items():
+        sample = barcodes.get(barcode)
+        if sample is None or locus in loci.EXCLUDE:
+            continue
+        genotype = profiles[sample].get(locus.upper())
+        if not genotype:
+            continue
+        for parent_ce in _parents(genotype, locus, min_gap):
+            parent = histogram.get(parent_ce, 0.0)
             if parent <= 0:
                 continue  # can't take a ratio against an empty parent
-            minus[locus].append(histogram.get(round(allele - 1.0, 1), 0.0) / parent)
-            plus[locus].append(histogram.get(round(allele + 1.0, 1), 0.0) / parent)
+            minus[locus].append(histogram.get(round(parent_ce - 1.0, 1), 0.0) / parent)
+            plus[locus].append(histogram.get(round(parent_ce + 1.0, 1), 0.0) / parent)
+    return {locus: (minus[locus], plus[locus]) for locus in minus}
+
+
+def _calibrate_stutter(histograms, profiles, barcodes, min_gap):
+    """Each locus measured on its own observations and nothing else."""
     ratios = {}
-    for locus in minus:
-        if not minus[locus]:
+    for locus, (minus, plus) in observations(histograms, profiles, barcodes, min_gap).items():
+        if not minus:
             continue
         ratios[locus] = LocusStutter(
-            sr_minus=fmean(minus[locus]),
-            sr_plus=fmean(plus[locus]),
-            sd_minus=pstdev(minus[locus]) if len(minus[locus]) > 1 else 0.0,
-            sd_plus=pstdev(plus[locus]) if len(plus[locus]) > 1 else 0.0,
-            n_obs=len(minus[locus]),
+            sr_minus=fmean(minus),
+            sr_plus=fmean(plus),
+            sd_minus=stdev(minus) if len(minus) > 1 else 0.0,
+            sd_plus=stdev(plus) if len(plus) > 1 else 0.0,
+            n_obs=len(minus),
         )
     return StutterModel(ratios)
+
+
+def _parents(genotype, locus, min_gap):
+    """The alleles at this locus whose stutter can be read off cleanly.
+
+    A man carries one Y, so whatever else is at a Y locus is stutter and the allele is usable on
+    its own. On an autosome a homozygote gives one clean parent and a heterozygote gives two, but
+    only when the two sit far enough apart that neither is standing in the other's stutter.
+    """
+    a, b = genotype
+    if loci.is_y(locus):
+        return [a]
+    if a == b:
+        return [a]
+    return [a, b] if abs(a - b) >= min_gap else []
 
 
 def _calibrate_amplification(histograms):
@@ -99,6 +139,52 @@ def _interquartile_mean(values):
     return fmean(trimmed) if trimmed else fmean(values)
 
 
+def _load_profiles(truth_dir):
+    """{sample: {LOCUS: [a1, a2]}} for every per-sample profile beside the combined one."""
+    return {
+        path.stem: load_truth(path)
+        for path in sorted(Path(truth_dir).glob("*.tsv"))
+        if path.name != COMBINED
+    }
+
+
+def _match_barcodes(histograms, profiles):
+    """{barcode: sample} by asking which profile each barcode's autosomal calls agree with.
+
+    Inferred rather than declared so a new barcode doesn't need a mapping file kept in step, but
+    it is reported, and a barcode that matches nothing is left out of the stutter calibration.
+    """
+    matched = {}
+    for barcode in sorted({b for b, _locus in histograms}):
+        scores = dict.fromkeys(profiles, 0)
+        for (this, locus), histogram in histograms.items():
+            if this != barcode or not loci.is_autosomal(locus) or locus in loci.EXCLUDE:
+                continue
+            called = _top_alleles(histogram)
+            for sample, profile in profiles.items():
+                if profile.get(locus.upper()) == called:
+                    scores[sample] += 1
+        best = max(scores, key=scores.get)
+        # a real match agrees nearly everywhere; chance agreement is a couple of loci
+        if scores[best] >= 0.8 * sum(
+            1 for (b, locus) in histograms if b == barcode and loci.is_autosomal(locus)
+        ):
+            matched[barcode] = best
+    return matched
+
+
+def _top_alleles(histogram):
+    # the two tallest peaks well clear of stutter, written the way a profile writes them
+    if not histogram:
+        return []
+    peak = max(histogram.values())
+    keep = sorted(
+        (ce for ce, reads in histogram.items() if reads >= 0.25 * peak),
+        key=lambda ce: -histogram[ce],
+    )[:2]
+    return sorted(keep) * 2 if len(keep) == 1 else sorted(keep)
+
+
 def _load_histograms(path):
     """single-source table -> {(barcode, locus): {ce: reads}}, using RawCounts."""
     histograms = defaultdict(lambda: defaultdict(float))
@@ -117,17 +203,6 @@ def _load_histograms(path):
     return histograms
 
 
-def _isolated_alleles(histogram):
-    """Alleles whose stutter I can measure cleanly: a peak at least ALLELE_FRACTION of the
-    tallest, with no other allele within ISOLATION repeats that would spill into its
-    neighbours and spoil the ratio."""
-    if not histogram:
-        return []
-    peak = max(histogram.values())
-    alleles = [ce for ce, reads in histogram.items() if reads >= ALLELE_FRACTION * peak]
-    return [n for n in alleles if not any(a != n and abs(a - n) <= ISOLATION for a in alleles)]
-
-
 def main():
     parser = argparse.ArgumentParser(
         prog="mixmastr-calibrate",
@@ -140,6 +215,13 @@ def main():
     )
     parser.add_argument("--stutter-out", default="config/stutter_ratios.tsv")
     parser.add_argument("--amplification-out", default="config/locus_amplification.tsv")
+    parser.add_argument("--truth", default="assets/truth", help="dir of per-sample truth profiles")
+    parser.add_argument(
+        "--min-gap",
+        type=int,
+        default=MIN_GAP,
+        help="min repeats between two heterozygous alleles to measure either",
+    )
     args = parser.parse_args()
 
     source = Path(args.single_source)
@@ -147,7 +229,9 @@ def main():
         print(f"single-source table not found: {source}", file=sys.stderr)
         sys.exit(1)
 
-    n_stutter, n_amp = calibrate(source, args.stutter_out, args.amplification_out)
+    n_stutter, n_amp = calibrate(
+        source, args.stutter_out, args.amplification_out, args.truth, args.min_gap
+    )
     print(f"stutter ratios for {n_stutter} loci -> {args.stutter_out}")
     print(f"amplification shares for {n_amp} loci -> {args.amplification_out}")
 

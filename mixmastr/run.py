@@ -1,7 +1,7 @@
 """Driver for one mixture: run the five stages (reads -> molecules.tsv), then work out how
 many people are in the sample, the mixture ratio, and finally the two profiles.
 
-Run it like:  python -m mixmastr.run C1_P3 --mixtures ../MixMight/assets/mixtures
+Run it like:  mixmastr C1_P3 --mixtures /path/to/mixtures
 """
 
 import argparse
@@ -9,13 +9,13 @@ import hashlib
 import json
 import subprocess
 import sys
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 
 from mixmastr import __version__
 from mixmastr.axes import AXIS_HEADER, axis_table
 from mixmastr.config import Config
-from mixmastr.deconvolve import deconvolve, possibilities
+from mixmastr.deconvolve import assignments, called_identities, deconvolve, possibilities
 from mixmastr.io import Sample
 from mixmastr.qc import AmplificationBaseline, qc_from_bam
 from mixmastr.stages.classify import classify
@@ -48,7 +48,16 @@ def run_pipeline(mix, mixture_dir, assets, config):
     snp_rows = flank_snps(f"{mixture_dir}/genome.bam", panel, f"{assets}/database/DB.bed", config)
     join_rows = join(classify_rows, snp_rows)
     pattern_rows, legend_rows = patterns(join_rows, panel)
-    molecule_rows, informative_rows = phasing(pattern_rows, legend_rows, config)
+    molecule_rows, informative_rows, ambiguous = phasing(pattern_rows, legend_rows, config)
+    # phasing drops a read it can't pin to one haplotype. record how many and where, so the
+    # loss shows up in locus_status.tsv rather than only in the depth.
+    for locus, n in sorted(ambiguous.items()):
+        status.append((locus, "ambiguous_reads_dropped", f"{n} reads, flank haplotype not pinned"))
+    if ambiguous:
+        print(
+            f"{sum(ambiguous.values())} reads dropped as ambiguous over "
+            f"{len(ambiguous)} loci: {sorted(ambiguous)}"
+        )
     return molecule_rows, informative_rows, status, axis_rows
 
 
@@ -66,36 +75,68 @@ def write_peeled(path, sample, model):
         out.write("\t".join(MOLECULE_HEADER) + "\n")
         for locus in sorted(sample.molecules):
             peeled = model.resolve(sample.molecules[locus], locus)
-            for (snp, klass, allele, ce), reads in sorted(peeled.items(), key=lambda kv: -kv[1]):
+            # tie-break on the identity, not on dict order: _peel builds its result from a set, so
+            # equal-read rows came out in a different order every process and the file wouldn't
+            # diff against itself between runs
+            for (snp, klass, allele, ce), reads in sorted(
+                peeled.items(), key=lambda kv: (-kv[1], kv[0])
+            ):
                 out.write(f"{locus}\t{snp}\t{klass}\t{allele}\t{ce:g}\t{reads:g}\n")
 
 
-def write_profile(path, profile, method=None):
+IDENTITY_COLUMNS = ["haplotype1", "haplotype2", "structure1", "structure2"]
+
+
+def write_profile(path, profile, method=None, identities=None):
     """One line per locus, with the call status as a fourth column.
 
     An unresolved locus gets "." for its alleles. the fit does pick a best split there, but only
     by breaking a tie on loop order, and writing that number in the allele column makes a guess
     look like a call to anything that doesn't read the status. what it was choosing between goes
     to possibilities.tsv instead.
+
+    Pass `identities` and the flank haplotype and block counts each allele was called from get
+    four more columns after the status. A length on its own is what a length-only tool would
+    report too, so without them the profile doesn't show which axis did the separating. They go
+    on the end so the first four columns stay where they were.
     """
     with open(path, "w") as out:
-        header = "locus\tallele1\tallele2"
+        header = ["locus", "allele1", "allele2"]
         if method is not None:
-            header += "\tmethod"
-        out.write(header + "\n")
+            header.append("method")
+        if identities is not None:
+            header += IDENTITY_COLUMNS
+        out.write("\t".join(header) + "\n")
         for locus in sorted(profile):
             alleles = profile[locus]
             state = method.get(locus, "resolved") if method is not None else "resolved"
             if state != "resolved" or not alleles:
                 shown = (".", ".")
+                called = False
             else:
                 if len(alleles) == 1:
                     alleles = alleles * 2  # homozygous, write the allele twice
                 shown = (f"{alleles[0]:g}", f"{alleles[1]:g}")
-            line = f"{locus}\t{shown[0]}\t{shown[1]}"
+                called = True
+            row = [locus, shown[0], shown[1]]
             if method is not None:
-                line += f"\t{state}"
-            out.write(line + "\n")
+                row.append(state)
+            if identities is not None:
+                row += _identity_fields(identities.get(locus), called)
+            out.write("\t".join(row) + "\n")
+
+
+def _identity_fields(copies, called):
+    """haplotype1, haplotype2, structure1, structure2 for one profile line.
+
+    A locus the fit didn't call gets "." in all four, the same as its allele columns. One copy is
+    written twice, the way the allele columns already write a homozygote and a haploid Y call.
+    """
+    if not called or not copies:
+        return ["."] * len(IDENTITY_COLUMNS)
+    if len(copies) == 1:
+        copies = copies * 2
+    return [copies[0][0], copies[1][0], copies[0][1], copies[1][1]]
 
 
 def write_possibilities(path, rows_by_locus):
@@ -109,6 +150,20 @@ def write_possibilities(path, rows_by_locus):
                     values = genotype if len(genotype) == 2 else genotype * 2
                     pair = (f"{values[0]:g}", f"{values[1]:g}")
                 out.write(f"{locus}\t{contributor}\t{pair[0]}\t{pair[1]}\t{reason}\n")
+
+
+def write_assignments(path, rows_by_locus, major_method, minor_method):
+    # which molecule each called allele came from. the profile carries only CE, so this is the
+    # one place a reader can see whether a locus was separated by flank snp, by block structure
+    # or by depth alone.
+    with open(path, "w") as out:
+        out.write("locus\tcontributor\tCE\tsnp_haplotype\tstructure_class\tmotif\tshare\tmethod\n")
+        for locus in sorted(rows_by_locus):
+            for who, (snp, klass, allele, ce), share in rows_by_locus[locus]:
+                state = (major_method if who == "major" else minor_method).get(locus, "resolved")
+                out.write(
+                    f"{locus}\t{who}\t{ce:g}\t{snp}\t{klass}\t{allele}\t{share:.4f}\t{state}\n"
+                )
 
 
 def write_locus_status(path, status):
@@ -218,12 +273,13 @@ def main():
     parser.add_argument("mixture", help="mixture name, e.g. C1_P3")
     parser.add_argument(
         "--mixtures",
-        default="../MixMight/assets/mixtures",
+        required=True,
         help="dir holding <mixture>/iso and <mixture>/genome.bam",
     )
     parser.add_argument("--assets", default="assets", help="reference assets dir")
     parser.add_argument("--out", default="output", help="output dir")
     parser.add_argument("--config", default="config/default.toml")
+    parser.add_argument("--threads", type=int, help="override the thread count in the config")
     parser.add_argument("--stutter", default="config/stutter_ratios.tsv")
     parser.add_argument("--amplification", default="config/locus_amplification.tsv")
     parser.add_argument(
@@ -245,6 +301,8 @@ def main():
 
     try:
         config = Config.from_toml(args.config)
+        if args.threads:
+            config = replace(config, threads=args.threads)
     except (ValueError, KeyError) as error:
         print(f"bad config file {args.config}: {error}", file=sys.stderr)
         return EXIT_BAD_INPUT
@@ -266,7 +324,7 @@ def main():
     print(f"{len(molecule_rows)} molecules over {n_loci} loci -> {out_dir}/molecules.tsv")
 
     sample = Sample.from_dir(out_dir, args.mixture)
-    model = StutterModel.from_tsv(args.stutter)
+    model = StutterModel.from_tsv(args.stutter, config.stutter_band_sd)
     baseline = AmplificationBaseline.from_tsv(args.amplification)
 
     # a locus we expect to see but have no stutter row for is a gap in the calibration, not a
@@ -338,13 +396,32 @@ def main():
     )
 
     major, minor, major_method, minor_method = deconvolve(
-        sample, model, result.phi, result.n_males, result.n_females
+        sample, model, config, result.phi, result.n_males, result.n_females
     )
-    alternatives = possibilities(sample, model, result.phi, major, result.n_males, result.n_females)
+    alternatives = possibilities(
+        sample, model, config, result.phi, major, result.n_males, result.n_females
+    )
 
-    write_profile(out_dir / "major_profile.tsv", major, major_method)
-    write_profile(out_dir / "minor_profile.tsv", minor, minor_method)
+    identities = called_identities(
+        sample, model, config, result.phi, result.n_males, result.n_females
+    )
+    for who, profile, method in (
+        ("major", major, major_method),
+        ("minor", minor, minor_method),
+    ):
+        write_profile(
+            out_dir / f"{who}_profile.tsv",
+            profile,
+            method,
+            {locus: entry[who] for locus, entry in identities.items()},
+        )
     write_possibilities(out_dir / "possibilities.tsv", alternatives)
+    write_assignments(
+        out_dir / "assignments.tsv",
+        assignments(sample, model, config, result.phi, result.n_males, result.n_females),
+        major_method,
+        minor_method,
+    )
     for locus in major:
         status.append(
             (locus, "called", f"major {major_method[locus]}, minor {minor_method[locus]}")
@@ -358,6 +435,7 @@ def main():
     print(f"\nprofiles -> {out_dir}/major_profile.tsv, minor_profile.tsv")
     print(f"unresolved calls: {unresolved_major} major, {unresolved_minor} minor")
     print(f"{len(alternatives)} loci with alternatives -> possibilities.tsv")
+    print(f"per-allele molecule identities -> {out_dir}/assignments.tsv")
     print("per-locus status -> locus_status.tsv, provenance -> run_manifest.json")
     return EXIT_OK
 

@@ -1,11 +1,34 @@
 # pipeline thresholds. these are the defaults; override them with --config if needed.
 
+# --- peak calling ---
 noise = 0.10        # a peak must hold at least this share of a locus's depth
 ratio_floor = 0.10  # mixture ratio is read only off peaks above this share
-anchor = 0.02       # a concrete-SNP allele is trusted this low at an informative locus
-min_minor = 0.05    # min minor-base fraction for a SNP to be informative
-min_hap_support = 0.01  # a flank haplotype below this share of the locus isn't real, share it out
-min_maf = 0.05      # panel MAF floor for flank SNPs
-min_baseq = 0       # skip SNP bases below this Phred quality
-threads = 16        # minimap2 / samtools threads
 min_amplification = 0.20  # drop a locus that amplified below this share of its own expected level
+
+# --- flank SNPs ---
+min_maf = 0.05      # panel MAF floor for flank SNPs
+min_minor = 0.05    # min minor-base fraction for a SNP to be informative
+min_hap_support = 0.01  # a flank haplotype below this share of the locus isn't real
+anchor = 0.02       # a concrete-SNP allele is trusted this low at an informative locus
+min_baseq = 0       # skip SNP bases below this Phred quality
+min_mapq = 0        # skip reads below this mapping quality when reading flank SNPs
+
+# --- the peel ---
+stutter_band_sd = 2.0  # SDs above the expected stutter a peak must clear to be a real allele
+
+# --- the fit ---
+max_candidates = 8  # peeled atoms handed to the dosage fit at a locus
+# a rival genotype this close to the best leaves the call unresolved. swept against truth on the
+# three skewed mixtures, 120 minor calls: 0.015 gave 71 correct / 6 wrong / 43 unresolved, 0.0075
+# gives 82 / 7 / 31. 0.004 gets six more correct but the error rate goes 8% -> 9.3%.
+tolerance = 0.0075
+
+# --- qc ---
+min_loci_agree = 2  # loci that must agree before a chromosome count is trusted
+min_y_loci = 5      # fewer clean Y loci than this and the autosomal ratio is used instead
+female_cutoff = 0.85  # male DNA fraction below this means there's a female in the mix
+balanced = 0.05     # within this of 0.5 it's ~1:1 and major/minor stops meaning anything
+amel_min_mapq = 20  # min mapping quality for an amelogenin read
+ratio_priority = "Y"  # which phi estimator leads: "Y" or "informative"
+
+threads = 16        # minimap2 / samtools threads
