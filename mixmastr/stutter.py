@@ -117,8 +117,9 @@ class StutterModel:
                 allele, ce = keys[(snp, klass, key)]
                 alleles[(snp, klass, allele, ce)] = reads
             for source, target, moved in moves or ():
-                ledger.append(((snp, klass), keys[(snp, klass, source)],
-                               keys[(snp, klass, target)], moved))
+                ledger.append(
+                    ((snp, klass), keys[(snp, klass, source)], keys[(snp, klass, target)], moved)
+                )
         return alleles
 
     def _peel(self, histogram, locus, moves=None):

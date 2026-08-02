@@ -6,6 +6,14 @@ one char per covered SNP in a fixed position order (so reads at a locus line up)
 
 import re
 
+# what to strip off a contig name to leave the motif. the locus and CE at the front, and on the Y
+# references a SNP annotation, which comes in several shapes: trailing after an underscore
+# (_+14T>A, _+3AAAG>-, _-103.1->G, _-4C_A) or inline in brackets ([38T>C]). all of them start
+# with a signed offset or contain a ">", and none of them is part of the repeat structure.
+# leaving them on made the motif unparseable, so those reads lost their structure entirely.
+PREFIX = re.compile(r"^[^_]+_CE[0-9.]+_")
+ANNOTATION = re.compile(r"\[[^\]]*>[^\]]*\]|_[+-]\d.*$")
+
 
 def patterns(join_rows, panel_path):
     """(pattern_rows, legend_rows).
@@ -15,7 +23,7 @@ def patterns(join_rows, panel_path):
     """
     reads, positions = [], {}
     for locus, read_id, contig, ce, structure, _n_snps, snps in join_rows:
-        motif = "" if contig == "*" else re.sub(r"^[^_]+_CE[0-9.]+_", "", contig)
+        motif = "" if contig == "*" else ANNOTATION.sub("", PREFIX.sub("", contig))
         bases = {}
         for token in snps.split(";"):
             if not token:
