@@ -61,8 +61,34 @@ does nothing and the stutter reaches the fit looking like a minor allele.
 
     mixmastr C1_P3 --mixtures /path/to/mixtures --out output
 
-Exit codes: 0 profiles written, 1 bad input, 2 no data, 3 single source, 4 more contributors
-than the tool supports.
+Exit codes: 0 profiles written, 1 bad input, 2 no data, 3 fewer than two contributors, 4 more
+than two. On 3 and 4 the profiles, possibilities and assignments are written empty rather than
+left out, with the reason in `locus_status.tsv`.
+
+| flag | what it does |
+|---|---|
+| `--mixtures` | dir holding `<mix>/genome.bam` and `<mix>/iso/`. Required |
+| `--out` | where the run's files go |
+| `--assets` | reference assets root, default `assets` |
+| `--panel` | flank SNP panel, default `<assets>/panels/final_panel_hg38.tsv` |
+| `--loci-dir` | per-locus catalogue and fasta, default `<assets>/database/loci` |
+| `--db-bed` | locus coordinates and chromosomes, default `<assets>/database/DB.bed` |
+| `--amelogenin` | X and Y windows for the sex call, default `<assets>/database/amelogenin.bed` |
+| `--config` | the toml holding every threshold |
+| `--stutter` | per-locus stutter table from `mixmastr-calibrate` |
+| `--amplification` | per-locus amplification table from the same |
+| `--threads` | overrides the thread count in the config |
+| `--allow-uncalibrated` | call loci with no stutter row. Their stutter reaches the fit looking like alleles, so a homozygote comes out as a heterozygous minor. Off is the safe default |
+
+## Layout
+
+    mixmastr/          the package: five stages, then qc and deconvolve
+    mixmastr/stages/   classify, flank SNPs, join, patterns, phasing
+    config/            default.toml plus the two tables calibrate writes
+    assets/            panels, locus catalogue, truth profiles. See assets/README.md
+    analysis/          building mixtures and scoring runs. Not part of the package
+    tests/
+    input/, output/    mixtures in, runs out. Both gitignored
 
 ## Outputs
 
