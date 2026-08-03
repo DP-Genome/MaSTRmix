@@ -62,11 +62,15 @@ def test_possibilities_records_what_an_unresolved_call_was_choosing_between(tmp_
                 ("minor", (), "no chromosome at this locus"),
             ]
         },
+        {"AUT0": "resolved"},
+        {"AUT0": "unresolved"},
     )
+    # a locus lands here when either side was a near-tie, so the settled side is context. the
+    # status column is what tells them apart.
     assert read(path) == [
-        "locus\tcontributor\tallele1\tallele2\treason",
-        "AUT0\tmajor\t15\t15\thomozygous",
-        "AUT0\tminor\t.\t.\tno chromosome at this locus",
+        "locus\tcontributor\tallele1\tallele2\treason\tmethod",
+        "AUT0\tmajor\t15\t15\thomozygous\tresolved",
+        "AUT0\tminor\t.\t.\tno chromosome at this locus\tunresolved",
     ]
 
 
@@ -159,6 +163,7 @@ def test_main_refuses_a_config_that_does_not_load(tmp_path, capsys):
     mixture = tmp_path / "mix" / "M1"
     (mixture / "iso").mkdir(parents=True)
     (mixture / "genome.bam").write_bytes(b"")
+    (mixture / "genome.bam.bai").write_bytes(b"")  # else check_inputs stops on the index first
     bad = tmp_path / "bad.toml"
     bad.write_text("noise = 0.1\n")  # missing every other key
     code = main_with(
@@ -216,3 +221,18 @@ def test_a_refused_run_still_writes_the_documented_files(tmp_path):
     path = tmp_path / "minor_profile.tsv"
     write_profile(path, {}, {})
     assert path.read_text().splitlines() == ["locus\tallele1\tallele2\tmethod"]
+
+
+def test_a_bam_with_no_index_is_reported_before_the_run_starts(tmp_path):
+    # pysam only complains once the flank SNP stage opens it, several minutes in
+    mixture = tmp_path / "mix" / "M1"
+    (mixture / "iso").mkdir(parents=True)
+    (mixture / "genome.bam").write_bytes(b"")
+    problems = check_inputs(
+        str(mixture),
+        "assets",
+        "config/default.toml",
+        "config/stutter_ratios.tsv",
+        "config/locus_amplification.tsv",
+    )
+    assert any("samtools index" in p for p in problems)

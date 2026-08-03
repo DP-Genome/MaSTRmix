@@ -72,7 +72,7 @@ Written to `<out>/<mix>/`:
 | `informative_snps.tsv` | which panel SNPs were usable at each locus |
 | `major_profile.tsv` | locus, allele1, allele2, method, then the flank haplotype and block counts each allele was called from. `.` where the fit could not pin it |
 | `minor_profile.tsv` | same for the minor contributor |
-| `possibilities.tsv` | for an unresolved locus, the genotypes it was choosing between |
+| `possibilities.tsv` | for an unresolved locus, the genotypes it was choosing between, with the call status so a settled contributor's rows read as context rather than alternatives |
 | `assignments.tsv` | which molecule each called allele came from |
 | `locus_status.tsv` | every locus and what became of it, including the ones dropped |
 | `axis_report.tsv` | motifs per locus at the modal length: what the structure axis has to work with |

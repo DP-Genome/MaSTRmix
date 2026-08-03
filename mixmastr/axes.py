@@ -18,11 +18,14 @@ CONTIG = re.compile(r"^[^_]+_CE[0-9.]+_")
 
 def motif_from_contig(contig):
     # contigs look like D12S391_CE18_[AGAT]11_[AGAC]6_AGAT, so the motif is whatever comes after
-    # the locus and CE. an unmapped read ("*") or a name that doesn't parse has no motif.
+    # the locus and CE. None when there is nothing to read: an unmapped read, or a name this
+    # grammar does not fit. returning "" put those in the counter as a motif of their own, and a
+    # panel whose contigs are named differently came out as one motif holding 100% of the depth,
+    # which reads as "no structure here" rather than "this was not parsed".
     if not contig or contig == "*":
-        return ""
+        return None
     stripped = CONTIG.sub("", contig)
-    return "" if stripped == contig else stripped
+    return None if stripped == contig else stripped
 
 
 def axis_table(rows):
@@ -30,16 +33,21 @@ def axis_table(rows):
 
     rows are classify's (locus, read_id, contig, ce, structure) tuples. Returns
     (locus, reads, modal_ce, reads_at_modal_ce, motifs_at_modal_ce, top_motif_share,
-     motifs_total, structure_types_total, top_motif) sorted by locus.
+     motifs_total, structure_types_total, top_motif, unparsed_contigs) sorted by locus.
     """
     by_locus_ce = defaultdict(Counter)  # locus -> CE -> reads
     motifs = defaultdict(lambda: defaultdict(Counter))  # locus -> CE -> motif -> reads
     kinds = defaultdict(set)
+    unparsed = Counter()
     for locus, _read_id, contig, ce, structure in rows:
         if not ce:
             continue  # unmapped, so no length and nothing to put on an axis
         by_locus_ce[locus][ce] += 1
-        motifs[locus][ce][motif_from_contig(contig)] += 1
+        motif = motif_from_contig(contig)
+        if motif is None:
+            unparsed[locus] += 1
+            continue
+        motifs[locus][ce][motif] += 1
         kinds[locus].add(structure)
 
     table = []
@@ -47,6 +55,22 @@ def axis_table(rows):
         counts = by_locus_ce[locus]
         modal_ce, at_modal = counts.most_common(1)[0]
         here = motifs[locus][modal_ce]
+        if not here:
+            table.append(
+                (
+                    locus,
+                    sum(counts.values()),
+                    modal_ce,
+                    at_modal,
+                    0,
+                    0.0,
+                    0,
+                    len(kinds[locus]),
+                    "",
+                    unparsed[locus],
+                )
+            )
+            continue
         top_motif, top_reads = here.most_common(1)[0]
         distinct = {motif for ce_motifs in motifs[locus].values() for motif in ce_motifs}
         table.append(
@@ -60,6 +84,7 @@ def axis_table(rows):
                 len(distinct),
                 len(kinds[locus]),
                 top_motif,
+                unparsed[locus],
             )
         )
     return table
@@ -75,4 +100,5 @@ AXIS_HEADER = (
     "motifs_total",
     "structure_types_total",
     "top_motif",
+    "unparsed_contigs",
 )

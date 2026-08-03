@@ -152,17 +152,21 @@ def _identity_fields(copies, called):
     return [copies[0][0], copies[1][0], copies[0][1], copies[1][1]]
 
 
-def write_possibilities(path, rows_by_locus):
+def write_possibilities(path, rows_by_locus, major_method=None, minor_method=None):
+    # a locus lands here when either contributor was a near-tie, so the other one's rows are
+    # context rather than alternatives. the status column says which is which.
     with open(path, "w") as out:
-        out.write("locus\tcontributor\tallele1\tallele2\treason\n")
+        out.write("locus\tcontributor\tallele1\tallele2\treason\tmethod\n")
         for locus in sorted(rows_by_locus):
             for contributor, genotype, reason in rows_by_locus[locus]:
+                methods = major_method if contributor == "major" else minor_method
+                state = (methods or {}).get(locus, "")
                 if not genotype:
                     pair = (".", ".")
                 else:
                     values = genotype if len(genotype) == 2 else genotype * 2
                     pair = (f"{values[0]:g}", f"{values[1]:g}")
-                out.write(f"{locus}\t{contributor}\t{pair[0]}\t{pair[1]}\t{reason}\n")
+                out.write(f"{locus}\t{contributor}\t{pair[0]}\t{pair[1]}\t{reason}\t{state}\n")
 
 
 def write_assignments(path, rows_by_locus, major_method, minor_method):
@@ -278,6 +282,9 @@ def check_inputs(
         (Path(loci_dir or f"{assets}/{DEFAULT_LOCI}"), "locus catalogue dir not found"),
         (Path(db_bed or f"{assets}/{DEFAULT_BED}"), "locus bed not found"),
     ]
+    index = Path(f"{bam}.bai")
+    if bam.exists() and not index.exists() and not bam.with_suffix(".bai").exists():
+        problems.append(f"bam index not found; run: samtools index {bam}")
     for path, message in needed:
         if not path.exists():
             problems.append(message)
@@ -470,16 +477,23 @@ def main():
     )
     if result.phi is None:
         # qc could not settle on a ratio (single source, too many people, etc.) so there is
-        # nothing to deconvolve. report what qc found and stop here - with an exit code that
-        # says which of the two it was.
-        print(f"mixture ratio  {result.ratio_source}")
+        # this tool splits two people and only two. say which side of that the sample fell on,
+        # in the same words either way, so a reader does not have to know what "single-source"
+        # or "unsupported" mean.
+        if result.n_contributors > 2:
+            print(f"more than 2 profiles detected ({result.n_contributors})")
+        else:
+            print(f"less than 2 profiles detected ({result.n_contributors})")
         # the profile files are the documented output, so write them empty rather than leave the
         # directory half-populated. a reader finding no minor_profile.tsv cannot tell a refused
         # run from a crashed one; a header with no rows and the reason in locus_status.tsv can.
         write_profile(out_dir / "major_profile.tsv", {}, {})
         write_profile(out_dir / "minor_profile.tsv", {}, {})
         write_possibilities(out_dir / "possibilities.tsv", {})
-        status.append(("-", f"no_profiles_{result.ratio_source}", "qc gave no mixture ratio"))
+        detected = "more" if result.n_contributors > 2 else "less"
+        status.append(
+            ("-", f"{detected}_than_2_profiles", f"{result.n_contributors} contributors detected")
+        )
         write_locus_status(out_dir / "locus_status.tsv", status)
         write_manifest(out_dir / "run_manifest.json", args, config, result, inputs, counts)
         return EXIT_SINGLE_SOURCE if result.n_contributors == 1 else EXIT_UNSUPPORTED
@@ -510,7 +524,7 @@ def main():
             method,
             {locus: entry[who] for locus, entry in identities.items()},
         )
-    write_possibilities(out_dir / "possibilities.tsv", alternatives)
+    write_possibilities(out_dir / "possibilities.tsv", alternatives, major_method, minor_method)
     write_assignments(
         out_dir / "assignments.tsv",
         assignments(sample, model, config, result.phi, result.n_males, result.n_females),

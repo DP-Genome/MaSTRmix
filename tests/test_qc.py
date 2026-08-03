@@ -184,9 +184,10 @@ def test_calibrate_builds_both_tables_with_the_iqr_mean(tmp_path):
     stutter_out = tmp_path / "stutter.tsv"
     amp_out = tmp_path / "amp.tsv"
 
-    n_stutter, n_amp = calibrate(source, stutter_out, amp_out, truth)
+    n_stutter, n_amp, barcodes = calibrate(source, stutter_out, amp_out, truth)
 
     assert (n_stutter, n_amp) == (2, 2)
+    assert set(barcodes.values()) == {"SYNTH"}
     assert stutter_out.exists() and amp_out.exists()
     baseline = AmplificationBaseline.from_tsv(amp_out)
     # AAA shares across barcodes are [0.02, 0.10, 0.10, 0.10, 0.40]; the IQR mean is 0.10

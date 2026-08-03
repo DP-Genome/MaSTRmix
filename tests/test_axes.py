@@ -6,8 +6,10 @@ from mixmastr.axes import axis_table, motif_from_contig
 def test_motif_is_read_off_the_contig_name():
     assert motif_from_contig("D12S391_CE18_[AGAT]11_[AGAC]6_AGAT") == "[AGAT]11_[AGAC]6_AGAT"
     assert motif_from_contig("D1S1656_CE12_CCTA_[TCTA]11") == "CCTA_[TCTA]11"
-    assert motif_from_contig("*") == ""  # unmapped
-    assert motif_from_contig("something_unparseable") == ""
+    # None, not "": an empty string went into the motif counter as a motif of its own, so a panel
+    # whose contigs are named differently came out as one motif holding all the depth
+    assert motif_from_contig("*") is None  # unmapped
+    assert motif_from_contig("something_unparseable") is None
 
 
 def test_axis_table_counts_distinct_motifs_at_the_modal_length():
@@ -22,13 +24,23 @@ def test_axis_table_counts_distinct_motifs_at_the_modal_length():
         ("D1S1656", "r5", "D1S1656_CE16_CCTA_[TCTA]15", "16", "Simple"),
     ]
     (row,) = axis_table(rows)
-    locus, reads, modal_ce, at_modal, motifs_here, top_share, motifs_total, kinds, top = row
+    locus, reads, modal_ce, at_modal, motifs_here, top_share, motifs_total, kinds, top, _bad = row
     assert (locus, reads, modal_ce, at_modal) == ("D1S1656", 5, "12", 4)
     assert motifs_here == 2  # one structure type by the label, two by the motif
     assert top_share == 0.75
     assert motifs_total == 3
     assert kinds == 1
     assert top == "CCTA_[TCTA]11"
+
+
+def test_a_contig_that_does_not_parse_is_counted_as_unparsed_not_as_a_motif():
+    rows = [
+        ("TPOX", "r1", "TPOX_CE8_[AATG]8", "8", "Simple"),
+        ("TPOX", "r2", "some_other_naming_scheme", "8", "Simple"),
+    ]
+    (row,) = axis_table(rows)
+    assert row[4] == 1  # one motif at the modal length, not two
+    assert row[9] == 1  # and the other read is on the record as unparsed
 
 
 def test_unmapped_reads_are_not_counted():

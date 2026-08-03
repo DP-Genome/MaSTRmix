@@ -9,6 +9,8 @@ from itertools import combinations_with_replacement
 from pathlib import Path
 from statistics import median, pstdev, quantiles
 
+import pysam
+
 from mixmastr import loci
 from mixmastr.peaks import call_alleles
 
@@ -50,7 +52,7 @@ class SampleQC:
     n_males: int
     n_females: int
     phi: float | None  # major share, None when there's no ratio to give
-    ci: tuple
+    ci: tuple  # only the Y estimator produces a real interval; the others repeat their point
     ratio_source: str  # Y / autosomal / balanced / single-source / unsupported
     y_ratio: float | None
     informative_ratio: float | None
@@ -61,10 +63,9 @@ class AmplificationBaseline:
     """Expected per-locus share of a run's reads, calibrated once from the single-source samples
     by calibrate.py.
 
-    Amplification isn't uniform across loci - some markers reproducibly take a much smaller
-    share than others (D22S1045 is always about 5% of the median). So to catch a locus that
-    *failed* to amplify I compare its share in this run against its own calibrated share, not
-    against the other loci.
+    Amplification is not uniform across loci: some markers reproducibly take a much smaller share
+    than others. So a locus that failed to amplify is caught by comparing its share in this run
+    against its own calibrated share, not against the other loci.
     """
 
     def __init__(self, shares):
@@ -179,6 +180,8 @@ def _count(sample, model, keep, floor, config):
 
 
 def _y_ratio(sample, model, config):
+    # the interval is an unweighted normal approximation over the kept loci: phi itself is
+    # depth-weighted but the spread is not, so read it as a rough width rather than a CI
     # Y is haploid, so a locus with two peaks is two men who differ there. take the taller
     # peak's share, drop outliers with the IQR fence, weight by depth.
     shares = []
@@ -284,13 +287,6 @@ def _male_fraction(amelogenin):
 def amelogenin_counts(bam_path, min_mapq, windows=(AMELX, AMELY)):
     # count reads on the amelogenin X and Y amplicons in the genome bam. the X:Y dosage is what
     # tells us the sex makeup (each man is 1X + 1Y, each woman 2X + 0Y).
-    try:
-        import pysam
-    except ImportError as missing:
-        raise RuntimeError(
-            f"pysam is needed to read the bam but isn't installed ({missing})"
-        ) from missing
-
     if not os.path.exists(bam_path):
         raise RuntimeError(f"bam not found: {bam_path}")
 

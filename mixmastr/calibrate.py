@@ -41,7 +41,8 @@ def calibrate(
     samples=None,
 ):
     """Calibrate both reference tables from one single-source table and write them out.
-    Returns (n_stutter_loci, n_amplification_loci) so callers can report what was built.
+    Returns (n_stutter_loci, n_amplification_loci, barcode map). The mapping is inferred rather
+    than declared, so main prints it.
 
     `samples` restricts which reference profiles are used. Left alone it uses every profile in the
     truth dir. Naming a subset is how you calibrate on people who are not in the mixture you then
@@ -63,7 +64,7 @@ def calibrate(
     amplification = _calibrate_amplification(histograms, barcodes)
     amplification.to_tsv(amplification_out)
 
-    return len(stutter.ratios), len(amplification.shares)
+    return len(stutter.ratios), len(amplification.shares), barcodes
 
 
 def observations(histograms, profiles, barcodes, min_gap=MIN_GAP):
@@ -233,8 +234,8 @@ def _load_profiles(truth_dir, samples=None):
 def _match_barcodes(histograms, profiles):
     """{barcode: sample} by asking which profile each barcode's autosomal calls agree with.
 
-    Inferred rather than declared so a new barcode doesn't need a mapping file kept in step, but
-    it is reported, and a barcode that matches nothing is left out of the stutter calibration.
+    Inferred rather than declared so a new barcode does not need a mapping file kept in step.
+    main prints what it worked out, and a barcode that matches nothing is left out.
     """
     if not profiles:
         raise RuntimeError("no reference profiles to match barcodes against")
@@ -342,11 +343,13 @@ def main():
     samples = [s.strip() for s in args.samples.split(",")] if args.samples else None
     for target in (args.stutter_out, args.amplification_out):
         Path(target).parent.mkdir(parents=True, exist_ok=True)
-    n_stutter, n_amp = calibrate(
+    n_stutter, n_amp, barcodes = calibrate(
         source, args.stutter_out, args.amplification_out, args.truth, args.min_gap, samples
     )
     if samples:
         print(f"calibrated on {', '.join(samples)} only")
+    for barcode, sample in sorted(barcodes.items()):
+        print(f"  {barcode} -> {sample}")
     print(f"stutter ratios for {n_stutter} loci -> {args.stutter_out}")
     print(f"amplification shares for {n_amp} loci -> {args.amplification_out}")
 
