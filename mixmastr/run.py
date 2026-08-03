@@ -25,6 +25,13 @@ from mixmastr.stages.patterns import patterns
 from mixmastr.stages.phasing import phasing
 from mixmastr.stutter import StutterModel
 
+# where the assets sit under --assets. named so a different panel or catalogue can be pointed at
+# without renaming files on disk, which was the only way before.
+DEFAULT_PANEL = "panels/final_panel_hg38.tsv"
+DEFAULT_LOCI = "database/loci"
+DEFAULT_BED = "database/DB.bed"
+DEFAULT_AMELOGENIN = "database/amelogenin.bed"
+
 MOLECULE_HEADER = ("locus", "snp_haplotype", "structure_class", "motif", "CE", "n_reads")
 INFORMATIVE_HEADER = ("locus", "index", "pos", "rsid", "ref", "alt")
 
@@ -37,19 +44,25 @@ EXIT_SINGLE_SOURCE = 3
 EXIT_UNSUPPORTED = 4
 
 
-def run_pipeline(mix, mixture_dir, assets, config):
+def run_pipeline(mix, mixture_dir, assets, config, panel=None, loci_dir=None, db_bed=None):
     """Chain the five stages for one mixture and hand back (molecule_rows, informative_rows,
-    locus_status, axis_rows)."""
-    panel = f"{assets}/panels/final_panel_hg38.tsv"
+    locus_status, axis_rows).
+
+    The three asset paths default to the shipped layout but are arguments, because four panels
+    ship and only one of them was ever reachable.
+    """
+    panel = panel or f"{assets}/{DEFAULT_PANEL}"
+    loci_dir = loci_dir or f"{assets}/{DEFAULT_LOCI}"
+    db_bed = db_bed or f"{assets}/{DEFAULT_BED}"
     # learn each locus's chromosome before anything asks whether a locus is a Y. the name rule
     # loci.py falls back on only fits this panel's spellings.
-    known = loci.load_chromosomes(f"{assets}/database/DB.bed")
+    known = loci.load_chromosomes(db_bed)
     print(f"chromosome map: {known} loci")
-    classify_rows, status = classify(f"{mixture_dir}/iso", f"{assets}/database/loci", mix, config)
+    classify_rows, status = classify(f"{mixture_dir}/iso", loci_dir, mix, config)
     # measure the structure axis while the full contig names are still here - classify collapses
     # them to a coarse label on the way out, so this is the last point the motif exists
     axis_rows = axis_table(classify_rows)
-    snp_rows = flank_snps(f"{mixture_dir}/genome.bam", panel, f"{assets}/database/DB.bed", config)
+    snp_rows = flank_snps(f"{mixture_dir}/genome.bam", panel, db_bed, config)
     join_rows = join(classify_rows, snp_rows)
     pattern_rows, legend_rows = patterns(join_rows, panel)
     molecule_rows, informative_rows, ambiguous = phasing(pattern_rows, legend_rows, config)
@@ -229,7 +242,16 @@ def write_manifest(path, args, config, qc_result, inputs, counts):
         out.write("\n")
 
 
-def check_inputs(mixture_dir, assets, config_path, stutter_path, amplification_path):
+def check_inputs(
+    mixture_dir,
+    assets,
+    config_path,
+    stutter_path,
+    amplification_path,
+    panel=None,
+    loci_dir=None,
+    db_bed=None,
+):
     """Make sure the files we need are actually there before we start a long run. Returns a
     list of problems (empty if everything is fine) so main() can print them all at once."""
     problems = []
@@ -242,6 +264,11 @@ def check_inputs(mixture_dir, assets, config_path, stutter_path, amplification_p
         (Path(config_path), f"config file not found: {config_path}"),
         (Path(stutter_path), f"stutter table not found: {stutter_path}"),
         (Path(amplification_path), f"amplification table not found: {amplification_path}"),
+        # these are opened by flank_snps and classify, several minutes in. checking only the
+        # assets root meant a missing panel surfaced after every locus had been remapped.
+        (Path(panel or f"{assets}/{DEFAULT_PANEL}"), "panel not found"),
+        (Path(loci_dir or f"{assets}/{DEFAULT_LOCI}"), "locus catalogue dir not found"),
+        (Path(db_bed or f"{assets}/{DEFAULT_BED}"), "locus bed not found"),
     ]
     for path, message in needed:
         if not path.exists():
@@ -281,6 +308,13 @@ def main():
         help="dir holding <mixture>/iso and <mixture>/genome.bam",
     )
     parser.add_argument("--assets", default="assets", help="reference assets dir")
+    parser.add_argument("--panel", help=f"flank SNP panel (default <assets>/{DEFAULT_PANEL})")
+    parser.add_argument("--loci-dir", help=f"locus catalogue (default <assets>/{DEFAULT_LOCI})")
+    parser.add_argument("--db-bed", help=f"locus coordinates (default <assets>/{DEFAULT_BED})")
+    parser.add_argument(
+        "--amelogenin",
+        help=f"amelogenin X/Y windows (default <assets>/{DEFAULT_AMELOGENIN})",
+    )
     parser.add_argument("--out", default="output", help="output dir")
     parser.add_argument("--config", default="config/default.toml")
     parser.add_argument("--threads", type=int, help="override the thread count in the config")
@@ -296,7 +330,16 @@ def main():
     mixture_dir = f"{args.mixtures}/{args.mixture}"
 
     # bail out early with a clear message instead of dying halfway through a stage
-    problems = check_inputs(mixture_dir, args.assets, args.config, args.stutter, args.amplification)
+    problems = check_inputs(
+        mixture_dir,
+        args.assets,
+        args.config,
+        args.stutter,
+        args.amplification,
+        args.panel,
+        args.loci_dir,
+        args.db_bed,
+    )
     if problems:
         print("cannot start, some inputs are missing:", file=sys.stderr)
         for message in problems:
@@ -311,16 +354,34 @@ def main():
         print(f"bad config file {args.config}: {error}", file=sys.stderr)
         return EXIT_BAD_INPUT
 
+    # make the output dir before the expensive stages, so an unwritable --out costs a second
+    # rather than the whole alignment
+    out_dir = Path(args.out) / args.mixture
+    try:
+        out_dir.mkdir(parents=True, exist_ok=True)
+    except OSError as error:
+        print(f"cannot write to {out_dir}: {error}", file=sys.stderr)
+        return EXIT_BAD_INPUT
+
     try:
         molecule_rows, informative_rows, status, axis_rows = run_pipeline(
-            args.mixture, mixture_dir, args.assets, config
+            args.mixture,
+            mixture_dir,
+            args.assets,
+            config,
+            args.panel,
+            args.loci_dir,
+            args.db_bed,
         )
     except RuntimeError as error:
         print(f"pipeline failed: {error}", file=sys.stderr)
         return EXIT_NO_DATA
-
-    out_dir = Path(args.out) / args.mixture
-    out_dir.mkdir(parents=True, exist_ok=True)
+    except OSError as error:
+        # a malformed or unreadable asset. the stages raise KeyError and ValueError too, but those
+        # are the shape a real bug in a stage throws, so they stay uncaught rather than being
+        # laundered into a clean exit code.
+        print(f"could not read an input file: {error}", file=sys.stderr)
+        return EXIT_BAD_INPUT
     write_tsv(out_dir / "molecules.tsv", MOLECULE_HEADER, molecule_rows)
     write_tsv(out_dir / "informative_snps.tsv", INFORMATIVE_HEADER, informative_rows)
     write_tsv(out_dir / "axis_report.tsv", AXIS_HEADER, axis_rows)
@@ -366,7 +427,8 @@ def main():
     write_peeled(out_dir / "peeled.tsv", sample, model)
     print(f"peeled molecules -> {out_dir}/peeled.tsv")
 
-    result = qc_from_bam(sample, model, config, f"{mixture_dir}/genome.bam")
+    amelogenin_bed = args.amelogenin or f"{args.assets}/{DEFAULT_AMELOGENIN}"
+    result = qc_from_bam(sample, model, config, f"{mixture_dir}/genome.bam", amelogenin_bed)
     counts = {
         "molecules": len(molecule_rows),
         "loci_with_molecules": n_loci,

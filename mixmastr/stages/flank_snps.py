@@ -8,10 +8,15 @@ than this one.
 """
 
 import os
+import sys
 
 import pysam
 
 from mixmastr import loci
+
+# a panel does not have to spell its columns the way this one does. first match wins.
+CHROM_COLUMNS = ("chr_hg38", "chrom", "chr", "chromosome")
+POS_COLUMNS = ("pos_hg38", "pos", "position", "start")
 
 
 def load_str_spans(db_bed):
@@ -20,30 +25,75 @@ def load_str_spans(db_bed):
     # positions start+1 through end
     spans = {}
     with open(db_bed) as handle:
-        for line in handle:
-            chrom, start, end, locus = line.rstrip("\n").split("\t")[:4]
-            spans[locus.upper()] = (int(start), int(end))
+        for number, line in enumerate(handle, 1):
+            fields = line.rstrip("\n").split("\t")
+            if not line.strip() or line.startswith(("#", "track", "browser")):
+                continue
+            if len(fields) < 4:
+                raise RuntimeError(f"{db_bed} line {number}: need 4 columns, got {len(fields)}")
+            try:
+                spans[fields[3].upper()] = (int(fields[1]), int(fields[2]))
+            except ValueError as bad:
+                raise RuntimeError(f"{db_bed} line {number}: {bad}") from bad
+    if not spans:
+        raise RuntimeError(f"{db_bed} defines no loci")
     return spans
+
+
+def _column(col, names, path):
+    for name in names:
+        if name in col:
+            return col[name]
+    raise RuntimeError(f"{path}: no column named any of {names}, found {sorted(col)}")
 
 
 def load_flank_snps(panel_path, spans, config):
     # panel SNPs kept as flanks only: outside the repeat, above the MAF floor, one per position
     snps, seen = [], set()
+    missing_span = set()
     with open(panel_path) as handle:
-        col = {name: i for i, name in enumerate(handle.readline().rstrip("\n").split("\t"))}
+        header = handle.readline().rstrip("\n").split("\t")
+        col = {name: i for i, name in enumerate(header)}
+        if "locus" not in col:
+            raise RuntimeError(f"{panel_path}: no 'locus' column, found {sorted(col)}")
+        chrom_at = _column(col, CHROM_COLUMNS, panel_path)
+        pos_at = _column(col, POS_COLUMNS, panel_path)
+        maf_at = col.get("MAF_global")
+        if maf_at is None:
+            raise RuntimeError(f"{panel_path}: no 'MAF_global' column, found {sorted(col)}")
         for line in handle:
             f = line.rstrip("\n").split("\t")
             locus = f[col["locus"]]
-            chrom, pos = f[col["chr_hg38"]], f[col["pos_hg38"]]
+            chrom, pos = f[chrom_at], f[pos_at]
             span = spans.get(locus.upper())
+            if span is None:
+                # with no repeat coordinates there is no way to tell a flank from an in-repeat
+                # site, and keeping them silently put STR-internal SNPs into the haplotype
+                missing_span.add(locus)
+                continue
             # pos is 1-based, the span's start is 0-based, so a SNP at pos == start sits one base
             # to the left of the repeat and is a flank. <= counted it as inside and dropped it
             in_str = span and span[0] < int(pos) <= span[1]
-            maf_ok = float(f[col["MAF_global"]]) >= config.min_maf
+            maf_ok = float(f[maf_at]) >= config.min_maf
             if locus in loci.EXCLUDE or in_str or not maf_ok or (chrom, pos) in seen:
                 continue
             seen.add((chrom, pos))
-            snps.append((locus, chrom, int(pos), f[col["rsid"]], f[col["ref"]], f[col["alt"]]))
+            snps.append(
+                (
+                    locus,
+                    chrom,
+                    int(pos),
+                    f[col["rsid"]] if "rsid" in col else ".",
+                    f[col["ref"]] if "ref" in col else ".",
+                    f[col["alt"]] if "alt" in col else ".",
+                )
+            )
+    if missing_span:
+        print(
+            f"{len(missing_span)} panel loci have no row in the bed and were skipped: "
+            f"{sorted(missing_span)[:5]}",
+            file=sys.stderr,
+        )
     return snps
 
 
@@ -61,9 +111,14 @@ def flank_snps(genome_bam, panel_path, db_bed, config):
     with pysam.AlignmentFile(genome_bam, "rb") as bam:
         if not bam.has_index():
             raise RuntimeError(f"genome bam has no index; run: samtools index {genome_bam}")
+        absent = set()
+        bam_references = bam.references
         for locus, chrom, pos, rsid, ref, alt in snps:
-            if chrom not in bam.references:
-                continue  # this SNP's contig isn't in the bam, skip it instead of crashing
+            if chrom not in bam_references:
+                # a panel naming contigs "1" against a bam naming them "chr1" matches nothing, and
+                # the whole SNP axis disappears without a word. count it and complain below.
+                absent.add(chrom)
+                continue
             pileup = bam.pileup(
                 chrom,
                 pos - 1,
@@ -85,5 +140,20 @@ def flank_snps(genome_bam, panel_path, db_bed, config):
                         base = "-"
                     else:
                         base = read.query_sequence[pr.query_position]
+                        # a base that is neither allele is a miscall, not a third allele. calling
+                        # it missing costs that one position; leaving it in cost the whole read,
+                        # because phasing drops a haplotype matching nothing.
+                        if ref != "." and base not in (ref, alt):
+                            base = "."
                     rows.append((locus, read.query_name, chrom, pos, rsid, ref, alt, base))
+    if absent and len(absent) == len({chrom for _l, chrom, *_rest in snps}):
+        raise RuntimeError(
+            f"none of the panel's contigs are in {genome_bam} ({sorted(absent)[:3]} vs "
+            f"{list(bam_references)[:3]}); the panel and the bam use different naming"
+        )
+    if absent:
+        print(
+            f"{len(absent)} panel contigs absent from the bam: {sorted(absent)[:5]}",
+            file=sys.stderr,
+        )
     return rows

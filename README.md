@@ -15,6 +15,11 @@ next to a major's stutter at the same length.
 
 minimap2 and samtools have to be on PATH; the pipeline shells out to both.
 
+Run it from a checkout. The assets and the config tables are not packaged into the wheel, and
+every default path is relative to the working directory, so `mixmastr` invoked from elsewhere
+will not find them unless you pass `--assets`, `--config`, `--stutter` and `--amplification`
+explicitly.
+
 ## Input layout
 
     <mixtures>/<mix>/genome.bam            whole-genome alignment, indexed

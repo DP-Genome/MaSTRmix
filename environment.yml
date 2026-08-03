@@ -9,6 +9,9 @@ dependencies:
   - minimap2
   - samtools
   - pysam>=0.22
+  # the readme tells you to run pytest, so the documented env has to contain it
+  - pytest>=8
+  - ruff>=0.6
   - pip
   - pip:
       - -e .

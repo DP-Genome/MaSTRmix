@@ -171,8 +171,24 @@ def test_a_deleted_base_is_recorded_as_a_deletion_not_a_call(tmp_path):
     assert bases_at(rows) == ["-"]
 
 
-def test_a_snp_on_a_contig_the_bam_never_heard_of_is_skipped(tmp_path):
-    # the panel is genome-wide and a bam need not carry every contig in it
+def test_a_panel_that_shares_no_contig_with_the_bam_is_an_error(tmp_path):
+    # a panel naming contigs "1" against a bam naming them "chr1" matches nothing, and the whole
+    # SNP axis used to disappear with no message. one absent contig is normal; all of them is not.
     bam = make_bam(tmp_path, [spanning("r1", "T")], contig="chr9")
+    with pytest.raises(RuntimeError, match="different naming"):
+        flank_snps(bam, panel(tmp_path, [("AUT0", 150, 0.3)]), bed(tmp_path), config())
+
+
+def test_a_base_that_is_neither_ref_nor_alt_is_recorded_as_missing(tmp_path):
+    # a miscall is not a third allele. treating it as one cost the whole read downstream, because
+    # phasing drops a haplotype that matches nothing real.
+    bam = make_bam(tmp_path, [spanning("r1", "T"), spanning("r2", "G")])
     rows = flank_snps(bam, panel(tmp_path, [("AUT0", 150, 0.3)]), bed(tmp_path), config())
-    assert rows == []
+    assert bases_at(rows) == [".", "T"]
+
+
+def test_a_panel_locus_with_no_bed_row_is_skipped_not_guessed(tmp_path):
+    # with no repeat coordinates there is no way to tell a flank from an in-repeat site
+    spans = load_str_spans(bed(tmp_path))
+    kept = load_flank_snps(panel(tmp_path, [("NOSUCH", 100, 0.3)]), spans, config())
+    assert kept == []

@@ -17,6 +17,9 @@ import threading
 
 from mixmastr import loci
 
+# how the upstream binning tool names a per-locus bam. the locus is whatever precedes this.
+ISO_PATTERN = "_{mix}.bam_alignment.sorted.bam"
+
 
 def load_structure_types(loci_dir):
     # contig name -> structure type, read from every locus's *_Structure_Variant.tsv
@@ -172,7 +175,7 @@ def _classify_locus(locus, bam, ref, threads, structures, stats, lines=None):
         yield locus, read_id, contig, ce, kind
 
 
-def classify(iso_dir, loci_dir, mix, config):
+def classify(iso_dir, loci_dir, mix, config, pattern=ISO_PATTERN):
     """Remap every locus's reads and return (rows, status).
 
     rows are (locus, read_id, contig, CE, structure). status is one (locus, state, detail) per
@@ -185,19 +188,18 @@ def classify(iso_dir, loci_dir, mix, config):
             raise RuntimeError(f"{tool} is not installed or not on PATH")
 
     structures = load_structure_types(loci_dir)
-    bams = sorted(glob.glob(f"{iso_dir}/*_{mix}.bam_alignment.sorted.bam"))
+    suffix = pattern.format(mix=mix)
+    bams = sorted(glob.glob(f"{iso_dir}/*{suffix}"))
     if not bams:
         # the glob matching nothing used to sail straight through to empty output and exit 0,
         # which any batch harness reads as success
-        raise RuntimeError(
-            f"no per-locus reads found: nothing in {iso_dir} matches *_{mix}.bam_alignment.sorted.bam"
-        )
+        raise RuntimeError(f"no per-locus reads found: nothing in {iso_dir} matches *{suffix}")
 
     rows = []
     status = []
     duplicates = 0
     for bam in bams:
-        locus = os.path.basename(bam).replace(f"_{mix}.bam_alignment.sorted.bam", "")
+        locus = os.path.basename(bam).replace(suffix, "")
         if locus in loci.EXCLUDE:
             status.append((locus, "excluded", "on the exclude list"))
             continue

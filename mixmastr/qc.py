@@ -6,14 +6,32 @@ import sys
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from itertools import combinations_with_replacement
+from pathlib import Path
 from statistics import median, pstdev, quantiles
 
 from mixmastr import loci
 from mixmastr.peaks import call_alleles
 
-# amelogenin amplicon (hg38), X vs Y homolog - the read counts give us the sex dosage
+# amelogenin amplicon, X vs Y homolog - the read counts give us the sex dosage. these are the
+# hg38 windows and they are only the fallback: load_amelogenin reads them from an asset so a
+# different genome build does not need a code change.
 AMELX = ("chrX", 11_296_000, 11_297_500)
 AMELY = ("chrY", 6_869_000, 6_870_500)
+
+
+def load_amelogenin(path):
+    """(x window, y window) from a 4-column bed naming AMELX and AMELY."""
+    windows = {}
+    for line in Path(path).read_text().splitlines():
+        fields = line.split("\t")
+        if line.startswith("#") or len(fields) < 4:
+            continue
+        windows[fields[3].upper()] = (fields[0], int(fields[1]), int(fields[2]))
+    missing = {"AMELX", "AMELY"} - set(windows)
+    if missing:
+        raise RuntimeError(f"{path}: no window for {sorted(missing)}")
+    return windows["AMELX"], windows["AMELY"]
+
 
 # how much the misfit has to move across the phi grid before the fit is believed. below this the
 # surface is flat and the loci simply do not discriminate.
@@ -242,7 +260,7 @@ def _male_fraction(amelogenin):
     return 2 * y / (x + y)
 
 
-def amelogenin_counts(bam_path, min_mapq):
+def amelogenin_counts(bam_path, min_mapq, windows=(AMELX, AMELY)):
     # count reads on the amelogenin X and Y amplicons in the genome bam. the X:Y dosage is what
     # tells us the sex makeup (each man is 1X + 1Y, each woman 2X + 0Y).
     try:
@@ -260,10 +278,13 @@ def amelogenin_counts(bam_path, min_mapq):
             # fetch() needs a .bai index; say so plainly instead of letting pysam throw
             raise RuntimeError(f"bam has no index; run: samtools index {bam_path}")
         counts = []
-        for chrom, start, end in (AMELX, AMELY):
+        for chrom, start, end in windows:
             if chrom not in bam.references:
-                counts.append(0)  # this reference doesn't have the X/Y contig, count it as zero
-                continue
+                # counting a missing contig as zero made every sample look female: with no chrY
+                # the Y count is 0, the male fraction is 0, and the female flag fires on a man
+                raise RuntimeError(
+                    f"{bam_path} has no {chrom} contig, so the sex dosage cannot be read"
+                )
             n = 0
             for read in bam.fetch(chrom, start, end):
                 if read.is_secondary or read.is_supplementary:
@@ -274,12 +295,15 @@ def amelogenin_counts(bam_path, min_mapq):
     return tuple(counts)
 
 
-def qc_from_bam(sample, model, config, bam_path):
+def qc_from_bam(sample, model, config, bam_path, amelogenin_bed=None):
     # read the amelogenin sex dosage off the bam. if that fails (missing index, no pysam, ...)
     # I don't want to lose the whole run, so I warn and fall back to running without the sex
     # check - qc() already copes with amelogenin=None.
+    windows = (AMELX, AMELY)
+    if amelogenin_bed:
+        windows = load_amelogenin(amelogenin_bed)
     try:
-        amelogenin = amelogenin_counts(bam_path, config.amel_min_mapq)
+        amelogenin = amelogenin_counts(bam_path, config.amel_min_mapq, windows)
     except (RuntimeError, OSError) as error:
         print(f"warning: could not read amelogenin from {bam_path}: {error}", file=sys.stderr)
         print("  carrying on without the sex check", file=sys.stderr)

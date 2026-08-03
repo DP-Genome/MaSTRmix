@@ -1,0 +1,4 @@
+# amelogenin amplicon, X and Y homolog. the read counts give the sex dosage.
+# coordinates are hg38; replace this file for another build.
+chrX	11296000	11297500	AMELX
+chrY	6869000	6870500	AMELY
