@@ -45,7 +45,7 @@ def aligner_on_path(monkeypatch):
 
     classify checks for both before doing anything, so on a machine without them every test below
     got the tool-check error rather than the one it was asking about. CI has no aligner, so the
-    bams test was failing there while passing on my laptop.
+    bams test was failing there while passing locally.
     """
     monkeypatch.setattr(shutil, "which", lambda name: f"/usr/bin/{name}")
 
@@ -60,7 +60,7 @@ def iso_with(tmp_path, *loci_names, mix="C1_P3"):
 
 
 def test_no_matching_bams_raises_instead_of_producing_an_empty_run(tmp_path, aligner_on_path):
-    # when the glob matched nothing I got rows=[] and skipped=[], so no warning either, and
+    # when the glob matched nothing we got rows=[] and skipped=[], so no warning either, and
     # then a clean exit
     (tmp_path / "iso").mkdir()
     with pytest.raises(RuntimeError, match="no per-locus reads found"):
