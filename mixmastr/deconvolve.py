@@ -221,9 +221,12 @@ def _ploidy_options(locus, n_males, n_females):
         return [(2, 2)]
     if n_males >= 2:
         return [(1, 1)]
-    if n_males == 1:
+    if n_males == 1 and n_females >= 1:
+        # the two are algebraically identical - both predict the whole locus on one atom - so the
+        # fit cannot choose and every Y locus here comes back unresolved. that is the right answer
+        # to "whose Y is this" without amelogenin being asked a second time.
         return [(1, 0), (0, 1)]
-    return []
+    return []  # no Y to call: two women, or a lone male the caller should not have got this far with
 
 
 def _plausible(candidates, ploidies, phi, which, tolerance):

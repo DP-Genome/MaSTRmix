@@ -100,7 +100,9 @@ class StutterModel:
         tool did everywhere before.
 
         pass a list as `ledger` and every move comes back as
-        (branch, from_identity, to_identity, reads) - which peak gave reads to which allele.
+        (branch, from_identity, to_identity, reads) - which peak gave reads to which allele. the
+        pipeline never asks for it; it is here for tracing where a locus's reads went, which is
+        the only way to see the peel rather than its result.
         """
         branches = defaultdict(lambda: defaultdict(float))
         keys = {}

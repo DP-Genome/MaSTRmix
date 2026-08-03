@@ -37,6 +37,9 @@ data:
 
     mixmastr-calibrate --single-source assets/single_source/combined_summary_sup5.2.tsv
 
+`--single-source` has no default: the shipped table's name carries a basecaller version, and
+silently calibrating on it when someone meant their own data is worse than asking.
+
 The single-source barcodes are known people, so the allele a peak belongs to is looked up in
 `assets/truth/` rather than guessed from peak heights. A Y locus is haploid and gives one clean
 parent, an autosomal homozygote gives one, and a heterozygote gives two unless its alleles sit
@@ -46,7 +49,7 @@ each locus's share of a run's reads, as an interquartile mean over barcodes.
 `--samples` picks which reference profiles to measure on, and dropping a profile drops that
 person's barcodes with it. That is how the calibration is held out from the people being scored:
 
-    mixmastr-calibrate --samples NISTC
+    mixmastr-calibrate --single-source <table> --samples NISTC
 
 `mixmastr-calibrate-grouped` writes the same table with loci pooled by repeat unit length, for
 comparison. It is not what the pipeline loads by default.

@@ -146,7 +146,7 @@ def main():
     )
     parser.add_argument(
         "--single-source",
-        default="assets/single_source/combined_summary_sup5.2.tsv",
+        required=True,
         help="single-source read-count table (Barcode, Locus, CE_Number, RawCounts, ...)",
     )
     parser.add_argument("--stutter-out", default="config/stutter_ratios_grouped.tsv")
