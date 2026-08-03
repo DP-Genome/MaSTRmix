@@ -44,7 +44,7 @@ class StutterModel:
 
     def __init__(self, ratios, band=2.0):
         self.ratios = ratios
-        # how many stutter SDs above the expected level a small peak has to sit before I treat it
+        # how many stutter SDs above the expected level a small peak has to sit before we take it
         # as a real allele rather than a taller neighbour's stutter. config.stutter_band_sd.
         self.band = band
 

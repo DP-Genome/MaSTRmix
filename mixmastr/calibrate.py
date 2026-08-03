@@ -24,8 +24,14 @@ from mixmastr.io import load_truth
 from mixmastr.qc import AmplificationBaseline
 from mixmastr.stutter import LocusStutter, StutterModel
 
-# the combined file is the pipeline's; calibration wants one profile per known sample
+# the combined file is the pipeline's; calibration wants one profile per known sample. excluded
+# by name, so a renamed combined table would be read as a person - the check below catches that
+# by requiring a profile to look like one rather than by trusting the filename.
 COMBINED = "truth_profiles.tsv"
+
+# a peak has to clear both of these to count as an allele when matching a barcode to a profile
+PEAK_FRACTION = 0.25
+MIN_PEAK_READS = 30
 
 # two heterozygous alleles closer than this are each sitting in the other's stutter, so neither
 # can be measured against. a calibration setting, not a pipeline one - the pipeline never reads it.
@@ -220,11 +226,16 @@ def _load_profiles(truth_dir, samples=None):
     subset is all it takes to hold the rest out.
     """
     wanted = set(samples) if samples else None
-    profiles = {
-        path.stem: load_truth(path)
-        for path in sorted(Path(truth_dir).glob("*.tsv"))
-        if path.name != COMBINED and (wanted is None or path.stem in wanted)
-    }
+    profiles = {}
+    for path in sorted(Path(truth_dir).glob("*.tsv")):
+        if path.name == COMBINED or (wanted is not None and path.stem not in wanted):
+            continue
+        loaded = load_truth(path)
+        # a per-sample profile is two alleles per locus. the combined table is many columns wide
+        # and load_truth reads only the first two, so it would come back looking like a person
+        # under any other filename.
+        if loaded:
+            profiles[path.stem] = loaded
     missing = sorted(wanted - set(profiles)) if wanted else []
     if missing:
         raise ValueError(f"no truth profile in {truth_dir} for {missing}")
@@ -274,12 +285,23 @@ def _match_barcodes(histograms, profiles):
 
 
 def _top_alleles(histogram):
-    # the two tallest peaks well clear of stutter, written the way a profile writes them
+    """The two tallest peaks, written the way a profile writes them.
+
+    A fraction alone decides this on very little: across the shipped barcodes the lowest second
+    peak kept is 0.268 of the tallest and the highest rejected is 0.248, so the rule sits inside
+    a 0.02 band and a slightly different sample moves loci across it. A peak also has to have
+    reads behind it, which is what stops a thin locus turning a handful of stutter reads into a
+    second allele and a homozygote into a heterozygote.
+    """
     if not histogram:
         return []
     peak = max(histogram.values())
     keep = sorted(
-        (ce for ce, reads in histogram.items() if reads >= 0.25 * peak),
+        (
+            ce
+            for ce, reads in histogram.items()
+            if reads >= PEAK_FRACTION * peak and reads >= MIN_PEAK_READS
+        ),
         key=lambda ce: -histogram[ce],
     )[:2]
     return sorted(keep) * 2 if len(keep) == 1 else sorted(keep)

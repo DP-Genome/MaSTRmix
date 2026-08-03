@@ -1,8 +1,8 @@
 """Classify each read by its repeat structure.
 
-For one locus I take the reads that were binned to it, remap them to that locus's per-CE
+For one locus we take the reads that were binned to it, remap them to that locus's per-CE
 reference fasta, and read the structure variant off whichever contig each read lands on.
-The contig name encodes the CE (repeat count) and the motif, so the mapping tells me both
+The contig name encodes the CE (repeat count) and the motif, so the mapping gives us both
 the length and the structure type of the allele the read came from.
 """
 
@@ -51,9 +51,9 @@ def _stderr_text(handle):
 def _feed_unique(source, sink, stats):
     """Pump samtools' fastq into minimap2, dropping a read the second time it turns up.
 
-    The iso bams carry every read twice. I used to throw the copy away after minimap2 had already
-    aligned it, which is half the alignment done for nothing. Doing it here is safer too - if the
-    two records ever disagreed, minimap2's output order decided which structure the read got.
+    The iso bams carry every read twice. Dropping the copy after minimap2 had already aligned it
+    is half the alignment done for nothing, and it is less safe: if the two records ever
+    disagreed, minimap2's output order decided which structure the read got.
     """
     seen = set()
     try:
@@ -186,7 +186,7 @@ def classify(iso_dir, loci_dir, mix, config, pattern=ISO_PATTERN):
     """Remap every locus's reads and return (rows, status).
 
     rows are (locus, read_id, contig, CE, structure). status is one (locus, state, detail) per
-    locus I looked at, so a locus that gave nothing is written down instead of just being missing.
+    locus we looked at, so a locus that gave nothing is written down instead of just being missing.
     Before this a run that classified nothing finished the same way as one that worked.
     """
     # check the tools exist first, otherwise every locus would "fail" the same confusing way

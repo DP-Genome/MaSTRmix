@@ -102,8 +102,8 @@ def flank_snps(genome_bam, panel_path, db_bed, config):
     spans = load_str_spans(db_bed)
     snps = load_flank_snps(panel_path, spans, config)
 
-    # this stage feeds the whole molecule method, so if the bam is missing or unindexed I want
-    # a clear error rather than a cryptic pysam one - there's no sensible way to carry on here.
+    # this stage feeds the whole molecule method, so a missing or unindexed bam gets a clear
+    # error rather than a cryptic pysam one - there's no sensible way to carry on here.
     if not os.path.exists(genome_bam):
         raise RuntimeError(f"genome bam not found: {genome_bam}")
 

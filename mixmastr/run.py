@@ -184,7 +184,7 @@ def write_assignments(path, rows_by_locus, major_method, minor_method):
 
 
 def write_locus_status(path, status):
-    # every locus I looked at and what happened to it. a dropped locus (aligner failed, amplification
+    # every locus we looked at and what happened to it. a dropped locus (aligner failed, amplification
     # dropout, no stutter row) just doesn't show up in the profile, and without this there's no way
     # to tell that apart from a locus that was never in the panel to begin with.
     with open(path, "w") as out:
@@ -295,8 +295,8 @@ def drop_uncalibrated(sample, model, status, allow):
     """Drop loci with no stutter calibration, unless the caller asks to keep them.
 
     With no row the peel does nothing, so the stutter peaks reach the fit still looking like
-    alleles: at a homozygote that comes out as a heterozygous minor made of the major's n-1. I'd
-    rather give no call there than a wrong one.
+    alleles: at a homozygote that comes out as a heterozygous minor made of the major's n-1. Better
+    to give no call there than a wrong one.
     """
     uncalibrated = sorted(locus for locus in sample.molecules if not model.is_calibrated(locus))
     for locus in uncalibrated:

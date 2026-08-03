@@ -353,7 +353,7 @@ def amelogenin_counts(bam_path, min_mapq, windows=(AMELX, AMELY)):
 
 def qc_from_bam(sample, model, config, bam_path, amelogenin_bed=None):
     # read the amelogenin sex dosage off the bam. if that fails (missing index, no pysam, ...)
-    # I don't want to lose the whole run, so I warn and fall back to running without the sex
+    # losing the whole run over it would be worse, so we warn and carry on without the sex
     # check - qc() already copes with amelogenin=None.
     windows = (AMELX, AMELY)
     if amelogenin_bed:

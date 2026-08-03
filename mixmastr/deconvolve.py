@@ -215,7 +215,7 @@ def _ploidy_options(locus, n_males, n_females):
 
     On an autosome both people are diploid. On a Y it depends who is in the mixture: two men carry
     one Y each, but with a man and a woman only one of them has a Y and every read here is his. qc
-    doesn't say whether that man is the major or the minor, so I offer both and let the fit pick.
+    doesn't say whether that man is the major or the minor, so we offer both and let the fit pick.
     """
     if not loci.is_y(locus):
         return [(2, 2)]
