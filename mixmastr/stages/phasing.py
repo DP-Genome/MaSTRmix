@@ -29,12 +29,18 @@ def phasing(pattern_rows, legend_rows, config):
     """
     dropped = Counter()
     reads = defaultdict(list)
+    unmapped = defaultdict(list)
     for _read_id, locus, ce, motif_text, _kind, pattern in pattern_rows:
         # the block pattern branches the peel, the block counts are the atom identity. the
         # catalogue's STRUCTURE_TYPE label used to stand in for both and could do neither.
         blocks = motif.parse(motif_text)
         klass = motif.structure_class(blocks) if blocks else motif.UNKNOWN
         allele = motif.allele(blocks) if blocks else motif.UNKNOWN
+        # a read with no length never reaches a call - io.load_molecules drops it - so it must not
+        # get a say in which SNPs are informative or in whether a haplotype has enough support
+        if str(ce) == "":
+            unmapped[locus].append((ce, klass, allele, pattern))
+            continue
         reads[locus].append((ce, klass, allele, pattern))
 
     legend = defaultdict(dict)
@@ -42,7 +48,7 @@ def phasing(pattern_rows, legend_rows, config):
         legend[locus][int(index)] = (pos, rsid, ref, alt)
 
     molecule_rows, informative_rows = [], []
-    for locus in sorted(reads):
+    for locus in sorted(set(reads) | set(unmapped)):
         rows = reads[locus]
         informative = _informative_positions(rows, len(legend[locus]), config)
         for i in informative:
@@ -65,6 +71,12 @@ def phasing(pattern_rows, legend_rows, config):
         for (hap, klass, allele, ce), n in molecules.items():
             if n > 0:
                 molecule_rows.append((locus, hap, klass, allele, ce, n))
+        # still written, aggregated the same way the mapped ones are, so the accounting adds up
+        # against the reads that went in
+        for (klass, allele, ce), n in Counter(
+            (klass, allele, ce) for ce, klass, allele, _p in unmapped.get(locus, ())
+        ).items():
+            molecule_rows.append((locus, ".", klass, allele, ce, n))
 
     molecule_rows.sort(key=lambda r: (r[0], r[1], -r[5]))
     return molecule_rows, informative_rows, dict(dropped)

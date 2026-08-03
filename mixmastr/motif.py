@@ -77,9 +77,18 @@ def neighbours(blocks, step):
     products rather than one: [AGAT]11_[AGAC]6_AGAT goes to [AGAT]10_[AGAC]6_AGAT or
     [AGAT]11_[AGAC]5_AGAT, both real catalogue entries at CE17. slippage happens in the longer
     block more often, so the weight is the block's own count - that is the LUS effect.
+
+    only blocks spelling the locus's own unit move. stepping a block of a different length is not
+    a one-repeat step at all: DYS19's [TA] blocks are 2bp, so dropping one shortens the allele by
+    half a repeat, and DYS448's [AGAT] is 4bp against a 6bp locus. the unit is taken from the
+    block holding the longest run, which is the one the locus is named for.
     """
+    longest = max(count for _unit, count in blocks)
+    unit_length = len(next(unit for unit, count in blocks if count == longest))
     out = []
     for i, (unit, count) in enumerate(blocks):
+        if len(unit) != unit_length:
+            continue
         if count + step < 1:
             continue  # a block can't drop below one repeat without changing the pattern
         moved = list(blocks)
