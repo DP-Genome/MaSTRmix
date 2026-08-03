@@ -74,6 +74,11 @@ def _feed_unique(source, sink, stats):
             sink.write("".join(record))
     except (BrokenPipeError, ValueError):
         pass  # the aligner died; the returncode check downstream reports why
+    except BaseException as error:  # noqa: BLE001
+        # anything else on this thread would otherwise disappear: the thread dies, the caller
+        # sees a short stream, and the locus is reported classified with whatever got through.
+        # record it so _remap can raise on the main thread instead.
+        stats["error"] = f"{type(error).__name__}: {error}"
     finally:
         try:
             sink.close()
@@ -132,6 +137,8 @@ def _remap(bam, ref, threads, stats):
             )
         if stats["truncated"]:
             raise RuntimeError(f"samtools fastq output ended mid-record on {bam}")
+        if stats.get("error"):
+            raise RuntimeError(f"the read feeder failed on {bam}: {stats['error']}")
     finally:
         # if we leave early (an exception, or the caller stops consuming) don't strand the
         # processes holding a pipe open

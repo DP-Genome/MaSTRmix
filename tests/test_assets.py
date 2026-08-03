@@ -29,6 +29,9 @@ def contigs():
 def test_every_contig_motif_parses():
     # a contig whose motif won't parse loses its structure and lands in one Unclassified bin.
     # the Y references carry a trailing SNP annotation, which is why patterns strips it.
+    # the count check first: both of these read a glob, so a moved assets dir would give an empty
+    # list and the assertion below would pass having checked nothing
+    assert len(contigs()) > 500, "no contigs found; is assets/database/loci there?"
     bad = [
         c for c in contigs() if c != "*" and not motif.parse(ANNOTATION.sub("", PREFIX.sub("", c)))
     ]
@@ -38,6 +41,7 @@ def test_every_contig_motif_parses():
 def test_no_two_catalogue_rows_disagree_on_a_label():
     # load_structure_types keeps the last row it reads, so two rows with one key and different
     # labels would resolve by glob order
+    assert len(catalogue()) > 500, "no catalogue rows found; is assets/database/loci there?"
     clashes = {k: set(v) for k, v in catalogue().items() if len(set(v)) > 1}
     assert not clashes, f"{len(clashes)} keys carry conflicting labels: {list(clashes)[:3]}"
 

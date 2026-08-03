@@ -55,14 +55,30 @@ def test_three_contributors_flagged():
     assert r.phi is None
 
 
-def test_female_detected_by_amelogenin():
+def test_a_second_person_is_counted_from_the_allele_counts_alone():
+    # four alleles at an autosomal locus is two people, and one Y allele makes one of them male.
+    # this reaches n_females through n_contributors - n_males and never consults amelogenin, which
+    # is what the old name for this test claimed it was testing
     loci = {}
     loci.update(repeat("DYS", 3, [(12, 1000)]))
     loci.update(repeat("AUT", 2, [(10, 300), (13, 300), (16, 300), (19, 300)]))
     r = run(loci, amelogenin=(1000, 300))
-    assert r.n_males == 1
+    assert (r.n_contributors, r.n_males, r.n_females) == (2, 1, 1)
+    assert run(loci, amelogenin=None).n_females == 1  # same answer with no sex marker at all
+
+
+def test_amelogenin_adds_a_female_the_allele_counts_missed():
+    # two alleles per autosomal locus and one Y allele look like one man. an X-heavy amelogenin
+    # is the only thing that says otherwise, so this is the branch that actually uses it
+    loci = {}
+    loci.update(repeat("DYS", 3, [(12, 1000)]))
+    loci.update(repeat("AUT", 2, [(10, 500), (13, 500)]))
+    assert run(loci, amelogenin=None).n_females == 0
+    r = run(loci, amelogenin=(1000, 300))
     assert r.n_females == 1
-    assert r.n_contributors == 2
+    # and the counts have to agree with each other: 1 contributor with a male and a female in it
+    # was going into the manifest before
+    assert r.n_contributors == r.n_males + r.n_females
 
 
 def test_two_y_alleles_block_a_spurious_female():

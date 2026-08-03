@@ -187,3 +187,32 @@ def test_stderr_text_survives_a_missing_handle_and_bytes():
 
     assert _stderr_text(None) == ""
     assert _stderr_text(io.BytesIO(b"  minimap2 fell over  ")) == "minimap2 fell over"
+
+
+class ExplodingSink:
+    """A sink that fails on the second write, the way a dead aligner's stdin does."""
+
+    def __init__(self):
+        self.writes = 0
+
+    def write(self, text):
+        self.writes += 1
+        if self.writes > 1:
+            raise OSError("no space left on device")
+
+    def close(self):
+        pass
+
+
+def test_a_feeder_failure_is_recorded_rather_than_lost_on_the_thread():
+    # _feed_unique runs on a thread, so anything it raises disappears: the thread dies, the
+    # caller sees a short stream and the locus is reported classified with whatever got through
+    sink, stats = ExplodingSink(), {"unique": 0, "duplicate": 0, "truncated": 0}
+    _feed_unique(fastq("r1", "r2", "r3"), sink, stats)
+    assert "no space left" in stats["error"]
+
+
+def test_a_clean_feed_records_no_error():
+    sink, stats = FakeSink(), {"unique": 0, "duplicate": 0, "truncated": 0}
+    _feed_unique(fastq("r1", "r2"), sink, stats)
+    assert not stats.get("error")

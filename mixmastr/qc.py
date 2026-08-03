@@ -126,6 +126,10 @@ def qc(sample, model, config, amelogenin=None):
     if n_males < 2 and amelogenin and sum(amelogenin):
         female = _male_fraction(amelogenin) < config.female_cutoff
     n_females = max(n_contributors - n_males, 1 if female else 0)
+    # a female amelogenin can flag one that the allele counts did not imply, and then the three
+    # numbers contradict each other: 1 contributor, 1 male, 1 female went into the manifest and
+    # the run was called single-source. nobody is fewer people than the people counted.
+    n_contributors = max(n_contributors, n_males + n_females)
 
     # a ratio only means something for two people - one is a single source, three+ we can't split
     y = inf = depth = phi = None
