@@ -1,4 +1,10 @@
+from pathlib import Path
+
 from mixmastr.config import Config
+
+# the suite reads the shipped assets, and did so by relative path, so it only passed from the
+# repo root
+ROOT = Path(__file__).resolve().parent.parent
 
 
 def default_config(**overrides):

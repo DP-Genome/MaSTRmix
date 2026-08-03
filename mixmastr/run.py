@@ -107,15 +107,11 @@ IDENTITY_COLUMNS = ["haplotype1", "haplotype2", "structure1", "structure2"]
 def write_profile(path, profile, method=None, identities=None):
     """One line per locus, with the call status as a fourth column.
 
-    An unresolved locus gets "." for its alleles. the fit does pick a best split there, but only
-    by breaking a tie on loop order, and writing that number in the allele column makes a guess
-    look like a call to anything that doesn't read the status. what it was choosing between goes
-    to possibilities.tsv instead.
+    An unresolved locus gets "." for its alleles, because the best split there is decided by loop
+    order and writing the number would look like a call. The alternatives go to possibilities.tsv.
 
-    Pass `identities` and the flank haplotype and block counts each allele was called from get
-    four more columns after the status. A length on its own is what a length-only tool would
-    report too, so without them the profile doesn't show which axis did the separating. They go
-    on the end so the first four columns stay where they were.
+    Pass `identities` and the flank haplotype and block counts behind each allele get four more
+    columns after the status, appended so the first four stay where they were.
     """
     with open(path, "w") as out:
         header = ["locus", "allele1", "allele2"]
@@ -360,11 +356,17 @@ def main():
 
     try:
         config = Config.from_toml(args.config)
-        if args.threads:
-            config = replace(config, threads=args.threads)
     except (ValueError, KeyError) as error:
         print(f"bad config file {args.config}: {error}", file=sys.stderr)
         return EXIT_BAD_INPUT
+    if args.threads is not None:
+        # its own guard: --threads 0 was falsy and silently ignored, and a rejected value was
+        # reported as a bad config file when the config was fine
+        try:
+            config = replace(config, threads=args.threads)
+        except ValueError as error:
+            print(f"--threads: {error}", file=sys.stderr)
+            return EXIT_BAD_INPUT
 
     # make the output dir before the expensive stages, so an unwritable --out costs a second
     # rather than the whole alignment
@@ -419,8 +421,11 @@ def main():
     dropped = baseline.dropouts(sample, config.min_amplification)
     if dropped:
         print(f"{len(dropped)} loci removed as amplification dropouts: {sorted(dropped)}")
+        # taken once: the loop pops each locus's depth as it goes, so recomputing it inside made
+        # every row divide by a smaller total than the decision used
+        total = max(sum(sample.depth.values()), 1)
         for locus in sorted(dropped):
-            share = sample.depth.get(locus, 0) / max(sum(sample.depth.values()), 1)
+            share = sample.depth.get(locus, 0) / total
             status.append(
                 (
                     locus,
@@ -444,7 +449,7 @@ def main():
     counts = {
         "molecules": len(molecule_rows),
         "loci_with_molecules": n_loci,
-        "loci_called": 0,
+        "loci_fitted": 0,
         "amplification_dropouts": len(dropped),
         "uncalibrated": len(uncalibrated),
     }
@@ -516,7 +521,10 @@ def main():
         status.append(
             (locus, "called", f"major {major_method[locus]}, minor {minor_method[locus]}")
         )
-    counts["loci_called"] = len(major)
+    # the fit ran at this many loci; some of them write "." because the call was not unique
+    counts["loci_fitted"] = len(major)
+    counts["unresolved_major"] = sum(1 for v in major_method.values() if v == "unresolved")
+    counts["unresolved_minor"] = sum(1 for v in minor_method.values() if v == "unresolved")
     write_locus_status(out_dir / "locus_status.tsv", status)
     write_manifest(out_dir / "run_manifest.json", args, config, result, inputs, counts)
 

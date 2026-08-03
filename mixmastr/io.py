@@ -64,7 +64,7 @@ def load_truth(path):
 @dataclass
 class Sample:
     """One mixture's data, kept together in one object so it's easy to pass around.
-     molecules and depth come from molecules.tsv; informative is the set of loci that have a
+    molecules and depth come from molecules.tsv; informative is the set of loci that have a
     flank SNP we can phase on.
     """
 

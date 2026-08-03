@@ -5,6 +5,7 @@ The SAM reading is tested by handing _classify_locus the lines directly. None of
 to decide it, and running one in a test would only make the test slow and machine-dependent.
 """
 
+import io
 import shutil
 
 import pytest
@@ -35,8 +36,6 @@ class FakeSink:
 
 
 def fastq(*names):
-    import io
-
     return io.StringIO("".join(f"@{n}\nACGT\n+\n!!!!\n" for n in names))
 
 
@@ -100,8 +99,6 @@ def test_duplicate_reads_are_dropped_before_the_aligner():
 
 
 def test_a_truncated_final_record_is_flagged_not_fed_onwards():
-    import io
-
     sink, stats = FakeSink(), {"unique": 0, "duplicate": 0, "truncated": 0}
     _feed_unique(io.StringIO("@r1\nACGT\n+\n!!!!\n@r2\nACGT\n"), sink, stats)
     assert stats["unique"] == 1
@@ -183,8 +180,6 @@ def test_structure_types_are_keyed_the_way_a_contig_is_named(tmp_path):
 
 
 def test_stderr_text_survives_a_missing_handle_and_bytes():
-    import io
-
     assert _stderr_text(None) == ""
     assert _stderr_text(io.BytesIO(b"  minimap2 fell over  ")) == "minimap2 fell over"
 

@@ -74,7 +74,8 @@ class AmplificationBaseline:
     def from_tsv(cls, path):
         shares = {}
         with open(path) as handle:
-            next(handle)
+            if not handle.readline():
+                return cls({})  # an empty file, which next() would have turned into StopIteration
             for line in handle:
                 fields = line.rstrip("\n").split("\t")
                 if len(fields) != 2:

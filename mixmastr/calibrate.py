@@ -1,7 +1,7 @@
 """Build the per-locus reference tables (stutter + amplification) from the single-source data.
 
 This is a one-off step you run BEFORE the pipeline, not per sample. The single-source barcodes -
-each a known single contributor - are where I *measure* the two per-locus tables the pipeline can't
+each a known single contributor - are where the two per-locus tables get measured, the ones the pipeline cannot
 guess: how big each locus's PCR stutter is, and what share of a run's reads each locus normally
 carries. Neither changes from one mixture to the next, so calibration lives here, on its own, and
 the pipeline only ever loads what this writes.
@@ -9,8 +9,8 @@ the pipeline only ever loads what this writes.
     python -m mixmastr.calibrate --single-source assets/single_source/combined_summary_sup5.2.tsv
 
 Writes config/stutter_ratios.tsv and config/locus_amplification.tsv (override with the --*-out flags).
-The stutter model and the amplification baseline objects themselves live in stutter.py and qc.py -
-this file owns the *measuring*; those files own *loading and applying* what's measured.
+The model objects themselves live in stutter.py and qc.py: calibration is measured here, and
+those files load and apply it.
 """
 
 import argparse
@@ -79,7 +79,7 @@ def observations(histograms, profiles, barcodes, min_gap=MIN_GAP):
     plus = defaultdict(list)
     for (barcode, locus), histogram in histograms.items():
         sample = barcodes.get(barcode)
-        if sample is None or locus in loci.EXCLUDE:
+        if sample is None or loci.is_excluded(locus):
             continue
         genotype = profiles[sample].get(locus.upper())
         if not genotype:
@@ -185,7 +185,7 @@ def _calibrate_amplification(histograms, barcodes=None):
     for (barcode, locus), histogram in histograms.items():
         if barcodes is not None and barcode not in barcodes:
             continue
-        if locus in loci.EXCLUDE:
+        if loci.is_excluded(locus):
             continue
         reads = sum(histogram.values())
         per_locus[(barcode, locus)] += reads
@@ -243,7 +243,7 @@ def _match_barcodes(histograms, profiles):
         scores = dict.fromkeys(profiles, 0)
         scored = dict.fromkeys(profiles, 0)
         for (this, locus), histogram in histograms.items():
-            if this != barcode or not loci.is_autosomal(locus) or locus in loci.EXCLUDE:
+            if this != barcode or not loci.is_autosomal(locus) or loci.is_excluded(locus):
                 continue
             called = _top_alleles(histogram)
             for sample, profile in profiles.items():
@@ -340,6 +340,8 @@ def main():
         sys.exit(1)
 
     samples = [s.strip() for s in args.samples.split(",")] if args.samples else None
+    for target in (args.stutter_out, args.amplification_out):
+        Path(target).parent.mkdir(parents=True, exist_ok=True)
     n_stutter, n_amp = calibrate(
         source, args.stutter_out, args.amplification_out, args.truth, args.min_gap, samples
     )

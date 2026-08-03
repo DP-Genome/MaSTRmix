@@ -1,10 +1,10 @@
 [build-system]
-requires = ["setuptools>=64"]
+requires = ["setuptools>=77"]  # PEP 639 licence metadata
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "mixmastr"
-version = "0.1.0"
+dynamic = ["version"]  # single source is mixmastr/__init__.py
 description = "SNP-anchored STR mixture deconvolution for ONT long reads"
 readme = "README.md"
 license = "MIT"
@@ -25,8 +25,11 @@ mixmastr = "mixmastr.run:main"
 mixmastr-calibrate = "mixmastr.calibrate:main"
 mixmastr-calibrate-grouped = "mixmastr.calibrate_grouped:main"
 
-[tool.setuptools]
-packages = ["mixmastr", "mixmastr.stages"]
+[tool.setuptools.dynamic]
+version = { attr = "mixmastr.__version__" }
+
+[tool.setuptools.packages.find]
+include = ["mixmastr*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

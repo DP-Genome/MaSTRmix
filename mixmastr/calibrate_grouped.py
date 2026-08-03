@@ -23,12 +23,10 @@ table keeps. Use calibrate.py for a table to actually run with.
 """
 
 import argparse
-import glob
-import statistics
 import sys
 from collections import defaultdict
 from pathlib import Path
-from statistics import fmean, stdev
+from statistics import fmean, mode, stdev
 
 from mixmastr import loci, motif
 from mixmastr.calibrate import (
@@ -47,11 +45,12 @@ def calibrate_grouped(
     truth_dir="assets/truth",
     loci_dir="assets/database/loci",
     min_gap=MIN_GAP,
+    samples=None,
 ):
     """Pool the observations by repeat unit length and write one row per locus.
     Returns (n_loci, n_groups)."""
     histograms = _load_histograms(single_source_path)
-    profiles = _load_profiles(truth_dir)
+    profiles = _load_profiles(truth_dir, samples)
     barcodes = _match_barcodes(histograms, profiles)
     seen = observations(histograms, profiles, barcodes, min_gap)
 
@@ -82,7 +81,7 @@ def calibrate_grouped(
     ratios = {
         locus: groups[unit]
         for locus, unit in lengths.items()
-        if unit in groups and locus not in loci.EXCLUDE
+        if unit in groups and not loci.is_excluded(locus)
     }
     StutterModel(ratios).to_tsv(stutter_out)
     return len(ratios), len(groups)
@@ -100,9 +99,9 @@ def unit_lengths(loci_dir):
     group of its own.
     """
     lengths = {}
-    for path in sorted(glob.glob(f"{loci_dir}/*_Structure_Variant.tsv")):
+    for path in sorted(Path(loci_dir).glob("*_Structure_Variant.tsv")):
         seen = []
-        for line in open(path).readlines()[1:]:
+        for line in path.read_text().splitlines()[1:]:
             fields = line.rstrip("\n").split("\t")
             if len(fields) < 4 or fields[0] == "Locus":
                 continue
@@ -111,7 +110,7 @@ def unit_lengths(loci_dir):
                 longest = max(count for _unit, count in blocks)
                 seen.append(len(next(unit for unit, count in blocks if count == longest)))
         if seen:
-            lengths[Path(path).name.replace("_Structure_Variant.tsv", "")] = statistics.mode(seen)
+            lengths[path.name.replace("_Structure_Variant.tsv", "")] = mode(seen)
     return lengths
 
 
@@ -134,6 +133,10 @@ def main():
         default=MIN_GAP,
         help="min repeats between two heterozygous alleles to measure either",
     )
+    parser.add_argument(
+        "--samples",
+        help="comma-separated reference samples to calibrate on; default is all of them",
+    )
     args = parser.parse_args()
 
     source = Path(args.single_source)
@@ -141,8 +144,10 @@ def main():
         print(f"single-source table not found: {source}", file=sys.stderr)
         sys.exit(1)
 
+    samples = [s.strip() for s in args.samples.split(",")] if args.samples else None
+    Path(args.stutter_out).parent.mkdir(parents=True, exist_ok=True)
     n_loci, n_groups = calibrate_grouped(
-        source, args.stutter_out, args.truth, args.loci, args.min_gap
+        source, args.stutter_out, args.truth, args.loci, args.min_gap, samples
     )
     print(f"{n_loci} loci over {n_groups} unit-length groups -> {args.stutter_out}")
 

@@ -20,6 +20,11 @@ SEX_MARKERS = {"AMEL", "AMELOGENIN"}
 EXCLUDE = {"DYS385"}
 
 
+def is_excluded(locus):
+    # every other locus comparison folds case, and DB.bed spells some markers differently again
+    return locus.upper() in EXCLUDE
+
+
 def exclude(names):
     """Replace the exclusion list. A different panel has different multicopy markers."""
     EXCLUDE.clear()

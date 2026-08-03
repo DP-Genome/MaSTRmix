@@ -69,8 +69,7 @@ def phasing(pattern_rows, legend_rows, config):
                     continue
                 molecules[(target, klass, allele, ce)] += 1
         for (hap, klass, allele, ce), n in molecules.items():
-            if n > 0:
-                molecule_rows.append((locus, hap, klass, allele, ce, n))
+            molecule_rows.append((locus, hap, klass, allele, ce, n))
         # still written, aggregated the same way the mapped ones are, so the accounting adds up
         # against the reads that went in
         for (klass, allele, ce), n in Counter(
@@ -124,9 +123,9 @@ def _informative_positions(rows, n_positions, config):
     # called bases. no coverage floor: the MAF filter upstream already keeps only real SNPs.
     informative = []
     for i in range(n_positions):
-        counts = Counter(r[3][i] for r in rows if r[3][i] not in ".-")
+        counts = Counter(r[3][i] for r in rows if r[3][i] not in MISSING)
         total = sum(counts.values())
-        if total < 1 or len(counts) < 2:
+        if len(counts) < 2:
             continue
         if sorted(counts.values())[-2] / total >= config.min_minor:
             informative.append(i)

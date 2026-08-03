@@ -52,9 +52,7 @@ class StutterModel:
         return locus in self.ratios
 
     def is_calibrated(self, locus):
-        # with no row _peel can't do anything, so the stutter peaks stay in and the fit reads them
-        # as alleles - at a homozygote that comes out as a minor made of the major's n-1. run.py
-        # checks this and skips the locus.
+        # run.py drops a locus with no row rather than call it unpeeled
         return locus in self.ratios
 
     def __getitem__(self, locus):
@@ -92,7 +90,7 @@ class StutterModel:
 
         molecules is [(snp, structure_class, allele, ce, reads), ...] for one locus. this is the
         molecule method in action: stutter keeps the flank haplotype and the block pattern of the
-        allele it came from, so it can only fold back into a peak that shares BOTH. that stops a
+        allele it came from, so it can only fold back into a peak sharing both. that stops a
         minor contributor's real allele from being eaten by a major's stutter just because they
         happen to be the same length.
 
@@ -128,25 +126,15 @@ class StutterModel:
         return alleles
 
     def _peel(self, histogram, locus, moves=None):
-        """Fold stutter into its parent allele in two single passes, so nothing re-peels.
+        """Fold stutter into its parent allele in two passes, so nothing is peeled twice.
 
-        Pass 1 classifies each peak tallest-first: a peak is a real allele unless the reads it
-        has are already explained by the stutter a taller *real* neighbour one repeat away throws
-        onto it. Pass 2 lets each real allele reclaim the stutter it threw onto BOTH neighbours -
-        co-alleles included, since stutter lands on a neighbour whether or not that neighbour is
-        itself a real allele, and peeling it there keeps a heterozygote balanced. A stutter peak is never a parent, so a peak two
-        steps from a real allele is only touched if the peak between them is itself a real allele
-        (that is the n-2 leak the old tallest-first loop had).
+        Pass 1 goes tallest first and calls a peak a real allele unless a taller real neighbour
+        one repeat away already explains the reads it holds. Pass 2 lets each real allele take
+        back the stutter it threw onto its neighbours, co-alleles included, since stutter lands
+        on a neighbour whether or not that neighbour is an allele too, and peeling it there is
+        what keeps a heterozygote balanced.
 
-        Nothing gets thrown away either: a peak that isn't a real allele gives all its reads back
-        to the allele it came from, so the branch comes out with the same total it went in with.
-        The fit downstream predicts shares that add up to 1, so reads dropped here would just turn
-        into error it can't account for.
-
-        A peak is whatever `neighbours` says is one repeat away - a block vector when the motif
-        parsed, a CE otherwise. A compound repeat can lose its repeat in more than one block, so
-        an allele's stutter is split over several products rather than landing on one, weighted
-        by block length.
+        The peel must conserve reads: a peak that is not an allele hands all of them back.
         """
         stutter = self.ratios.get(locus)
         if stutter is None:

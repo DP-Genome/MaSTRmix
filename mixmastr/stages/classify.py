@@ -207,7 +207,7 @@ def classify(iso_dir, loci_dir, mix, config, pattern=ISO_PATTERN):
     duplicates = 0
     for bam in bams:
         locus = os.path.basename(bam).replace(suffix, "")
-        if locus in loci.EXCLUDE:
+        if loci.is_excluded(locus):
             status.append((locus, "excluded", "on the exclude list"))
             continue
         ref = f"{loci_dir}/{locus}.fa"

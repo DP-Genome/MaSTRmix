@@ -41,9 +41,9 @@ class Config:
     noise: float  # a peak must hold at least this share of a locus's depth to count
     ratio_floor: float  # mixture ratio is read only off peaks above this share
     anchor: float  # a concrete-SNP allele is trusted this low at an informative locus
-    min_minor: float  # min minor-base fraction for a SNP to be called informative , posteriori
+    min_minor: float  # min minor-base fraction for a SNP to count as informative in this sample
     min_hap_support: float  # a flank haplotype needs this share of the locus to be treated as real
-    min_maf: float  # panel MAF floor for flank SNPs , priori
+    min_maf: float  # panel MAF floor for flank SNPs, applied before any read is looked at
     min_baseq: int  # skip SNP bases below this Phred quality
     min_mapq: int  # skip reads aligned below this mapping quality when reading flank SNPs
     threads: int  # minimap2 / samtools threads

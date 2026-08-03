@@ -75,7 +75,7 @@ def load_flank_snps(panel_path, spans, config):
             # to the left of the repeat and is a flank. <= counted it as inside and dropped it
             in_str = span and span[0] < int(pos) <= span[1]
             maf_ok = float(f[maf_at]) >= config.min_maf
-            if locus in loci.EXCLUDE or in_str or not maf_ok or (chrom, pos) in seen:
+            if loci.is_excluded(locus) or in_str or not maf_ok or (chrom, pos) in seen:
                 continue
             seen.add((chrom, pos))
             snps.append(

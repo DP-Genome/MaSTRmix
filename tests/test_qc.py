@@ -1,10 +1,10 @@
 import pytest
-from conftest import default_config
 
 from mixmastr.calibrate import _interquartile_mean, calibrate
 from mixmastr.io import Sample
 from mixmastr.qc import AmplificationBaseline, qc
 from mixmastr.stutter import LocusStutter, StutterModel
+from tests.conftest import default_config
 
 
 def build(loci):
