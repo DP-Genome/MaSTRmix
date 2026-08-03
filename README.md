@@ -79,8 +79,32 @@ Written to `<out>/<mix>/`:
 | `run_manifest.json` | version, config, SHA-256 of every input table, tool versions, QC |
 
 An unresolved call writes `.` rather than a genotype, and the alternatives go to
-`possibilities.tsv`. Across the three skewed mixtures the truth was among those alternatives at
-26 of the 31 loci where the minor was unresolved.
+`possibilities.tsv`. Over the 16 scored skewed mixtures the truth was among those alternatives at
+106 of the 183 autosomal loci where the minor came back unresolved.
+
+## What it recovers
+
+`analysis/score_runs.py` scores a set of finished runs against truth into one table,
+`analysis/results/calls.tsv`, alongside what the same fit says on repeat length alone. The
+length-only baseline is unpeeled on purpose: peeling needs an axis to peel within, so giving it
+one would credit it with the thing being measured.
+
+Autosomal minor calls, correct out of the loci in that cell, never pooled across ratios:
+
+| ratio | n | molecule | length only | net |
+|---|---|---|---|---|
+| 3:1 | 126 | 74 | 52 | +22 |
+| 9:1 | 126 | 7 | 1 | +6 |
+| 19:1 | 84 | 4 | 5 | -1 |
+
+At 3:1 the gain holds in all six sample pairings independently, and it is mostly unresolved
+becoming correct rather than wrong becoming correct: 31 loci gained against 9 given up. It is not
+a superset of what length alone gets right. 1:1 is left out entirely, because major and minor are
+not identifiable there. At 19:1 the minor is 5% of the sample, under the detection floor, and the
+mixture ratio has collapsed, so neither method works.
+
+The major contributor costs 2 to 3 loci per ratio and 7 at 19:1, which is the honest other half
+of the same table.
 
 ## How it runs
 
@@ -113,8 +137,8 @@ haplotype frequencies the repo does not ship.
 
 **φ is a point estimate, not a fitted parameter.** It is chosen by priority: Y first, then the
 informative-SNP ratio, then depth. All three are max-type and biased away from 0.5, which is worst
-exactly where deconvolution is hardest. On the 1:1 mixture, truth 0.5, they return 0.54, 0.58 and
-0.78. Genotypes are conditioned on that single number rather than marginalised over an interval.
+exactly where deconvolution is hardest. On the three 1:1 mixtures, truth 0.5, the Y estimator
+returns 0.53 to 0.55, the depth fit 0.58 and the flank-SNP ratio 0.78 to 0.80. Genotypes are conditioned on that single number rather than marginalised over an interval.
 
 **Ambiguous reads are dropped, not shared.** A read whose flank bases do not pin it to exactly one
 haplotype is discarded and counted in `locus_status.tsv`. Base quality is not used, so a single
@@ -151,7 +175,13 @@ contributors. What does cost something is calibrating on a single person: either
 NISTC measures all 42 loci, but one sample manages 35 to 39, and which loci are lost depends on
 who it is. The samples are complementary rather than interchangeable - NISTC is the only one that
 can measure D19S433, D3S1358 and D8S1179, and it is the only one that cannot measure D21S11,
-D5S818 or PENTAE. See results/leave_one_out.tsv.
+D5S818 or PENTAE.
+
+`results/leave_one_out.tsv` is the record of that analysis. It was run against the earlier
+four-mixture set, before the three-pairing mixtures existed, and the script that produced it is
+not in the repo, so treat it as a committed result rather than something this repo regenerates.
+With three sample pairs a stronger version is now possible - every mixture can be scored against
+a calibration built on the one reference sample that is not in it - and that has not been run.
 
 `n_obs` counts libraries rather than people, three samples over nine barcodes,
 so the spread it reports is mostly replicate noise. Nothing records which basecaller produced the

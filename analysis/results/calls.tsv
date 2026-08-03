@@ -417,7 +417,7 @@ C1_P3	P:C	P	C	3:1	0.7500	0.6970	Y	FGA	chr4	minor	24/26	24/26	correct	resolved	0	
 C1_P3	P:C	P	C	3:1	0.7500	0.6970	Y	PENTAE	chr15	minor	7/12	12/14	wrong	resolved	0	5	0	1	wrong	0
 C1_P3	P:C	P	C	3:1	0.7500	0.6970	Y	TH01	chr11	minor	7/9.3	7/9.3	correct	resolved	0	3	0	1	correct	1
 C1_P3	P:C	P	C	3:1	0.7500	0.6970	Y	TPOX	chr2	minor	8/8	8/8	correct	resolved	0	2	0	1	correct	1
-C1_P3	P:C	P	C	3:1	0.7500	0.6970	Y	VWA	chr12	minor	14/16	14/16	correct	resolved	2	4	1	1	unresolved	1
+C1_P3	P:C	P	C	3:1	0.7500	0.6970	Y	VWA	chr12	minor	14/16	14/16	unresolved	unresolved	2	4	1	1	unresolved	1
 C1_P3	P:C	P	C	3:1	0.7500	0.6970	Y	YGATAH4	chrY	minor	13/13	13/13	correct	resolved	0	3	0	1	correct	1
 C1_P9	P:C	P	C	9:1	0.9000	0.8524	Y	CSF1PO	chr5	major	12/12	12/12	correct	resolved	0	3	0	1	correct	1
 C1_P9	P:C	P	C	9:1	0.9000	0.8524	Y	D10S1248	chr10	major	13/15	13/15	correct	resolved	0	2	0	1	correct	1
