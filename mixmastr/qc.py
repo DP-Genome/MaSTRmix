@@ -2,12 +2,13 @@
 
 import math
 import os
+import random
 import sys
 from collections import Counter, defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import combinations_with_replacement
 from pathlib import Path
-from statistics import median, pstdev, quantiles
+from statistics import median, quantiles
 
 import pysam
 
@@ -146,11 +147,11 @@ def qc(sample, model, config, amelogenin=None):
             y, y_ci, y_n = _y_ratio(sample, model, config)
 
         if config.ratio_priority == "informative" and inf is not None:
-            phi, ci, source = inf, (inf, inf), "informative"
+            phi, ci, source = inf, (inf, inf), "informative"  # no interval: a median of shares
         elif y is not None and y_n >= config.min_y_loci:
             phi, ci, source = y, y_ci, "Y"
         elif depth is not None:
-            phi, ci, source = depth, (depth, depth), "autosomal"
+            phi, ci, source = depth, _depth_interval(sample, model, config, depth), "autosomal"
         else:
             source = "none"
         # near 1:1 the Y ratio runs high (we always take the taller peak as the major), so use
@@ -158,7 +159,7 @@ def qc(sample, model, config, amelogenin=None):
         # something - relabelling on a fit that carries no information turned a skewed mixture
         # into a 50/50 split.
         if phi is not None and depth is not None and abs(phi - 0.5) < config.balanced:
-            phi, ci, source = depth, (depth, depth), "balanced"
+            phi, ci, source = depth, _depth_interval(sample, model, config, depth), "balanced"
 
     return SampleQC(n_contributors, n_males, n_females, phi, ci, source, y, inf, depth)
 
@@ -180,8 +181,6 @@ def _count(sample, model, keep, floor, config):
 
 
 def _y_ratio(sample, model, config):
-    # the interval is an unweighted normal approximation over the kept loci: phi itself is
-    # depth-weighted but the spread is not, so read it as a rough width rather than a CI
     # Y is haploid, so a locus with two peaks is two men who differ there. take the taller
     # peak's share, drop outliers with the IQR fence, weight by depth.
     shares = []
@@ -200,8 +199,18 @@ def _y_ratio(sample, model, config):
         iqr = q3 - q1
         shares = [(s, d) for s, d in shares if q1 - 1.5 * iqr <= s <= q3 + 1.5 * iqr]
     kept = [s for s, _ in shares]
-    phi = sum(s * d for s, d in shares) / sum(d for _, d in shares)
-    margin = 1.96 * pstdev(kept) / len(kept) ** 0.5 if len(kept) > 1 else 0.0
+    weights = [d for _s, d in shares]
+    total = sum(weights)
+    phi = sum(s * d for s, d in shares) / total
+    # the interval has to be built the way phi was. it used the population sd over the loci,
+    # unweighted, against a mean that is depth-weighted: two different quantities. the weighted
+    # sample variance with an effective sample size makes both express the same thing, which is
+    # how much this varies from locus to locus.
+    margin = 0.0
+    if len(kept) > 1:
+        effective = total**2 / sum(d * d for d in weights)
+        spread = sum(d * (s - phi) ** 2 for s, d in shares) / total
+        margin = 1.96 * (spread * effective / max(effective - 1, 1)) ** 0.5 / effective**0.5
     return phi, (phi - margin, phi + margin), len(kept)
 
 
@@ -276,6 +285,36 @@ def _autosomal_depth_ratio(sample, model, config):
     if max(scores) - min(scores) < FLAT:
         return None
     return grid[scores.index(min(scores))]
+
+
+BOOTSTRAP_DRAWS = 200
+
+
+def _depth_interval(sample, model, config, point):
+    """A percentile interval for the autosomal fit, by resampling the loci it was fitted on.
+
+    The fit is a grid search over a misfit sum, not a likelihood, so there is no threshold to read
+    an interval off the surface. Resampling the loci says the same thing the Y interval says -
+    how much the estimate moves when the loci change - without assuming a distribution. Reported
+    as (point, point) when there is nothing to resample.
+    """
+    usable = [locus for locus in sample.molecules if loci.is_autosomal(locus)]
+    if len(usable) < 3:
+        return (point, point)
+    seeded = random.Random(0)  # fixed, so a rerun of the same sample gives the same interval
+    draws = []
+    for _ in range(BOOTSTRAP_DRAWS):
+        picked = [seeded.choice(usable) for _ in usable]
+        subset = replace(sample, molecules={k: sample.molecules[k] for k in picked})
+        value = _autosomal_depth_ratio(subset, model, config)
+        if value is not None:
+            draws.append(value)
+    if len(draws) < 20:
+        return (point, point)
+    draws.sort()
+    low = draws[int(0.025 * (len(draws) - 1))]
+    high = draws[int(0.975 * (len(draws) - 1))]
+    return (low, high)
 
 
 def _male_fraction(amelogenin):

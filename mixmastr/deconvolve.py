@@ -19,19 +19,132 @@ from itertools import combinations_with_replacement
 from mixmastr import loci
 
 
+class LocusFit:
+    """One locus solved once: the candidates, the winning split, and both near-tie sets.
+
+    Four output files are read off a locus - the two profiles, possibilities and assignments -
+    and each used to work all of this out for itself, so the same peel and the same enumeration
+    ran four times per locus and a change had to be made in four places.
+    """
+
+    def __init__(self, locus, candidates, ploidies, phi, tolerance):
+        self.locus = locus
+        self.candidates = candidates
+        self.phi = phi
+        self.residual, self.major_slots, self.minor_slots = _best_split(candidates, ploidies, phi)
+        self.plausible = {
+            who: _plausible(candidates, ploidies, phi, who, tolerance) for who in ("major", "minor")
+        }
+        self._ploidies = ploidies
+        self._tolerance = tolerance
+
+    def slots(self, who):
+        return self.major_slots if who == "major" else self.minor_slots
+
+    def genotype(self, who):
+        # a genotype is the CE lengths of its chromosome copies
+        return sorted(self.candidates[k][0][3] for k in self.slots(who))
+
+    def status(self, who):
+        plausible = self.plausible[who]
+        if plausible == [()]:
+            # nothing but the empty genotype fits, i.e. a woman at a Y locus. that is not the
+            # same as being unable to tell, so it gets its own label
+            return "not applicable"
+        return "unresolved" if len(plausible) > 1 else "resolved"
+
+    def identities(self, who):
+        """(snp, block counts, ce) per chromosome copy, in the order the profile writes them.
+
+        Blank where the fit did not pin the identity: the status is decided on CE alone, so two
+        splits agreeing on length but differing on haplotype or blocks both count as the same
+        genotype, and the winner is whichever _best_split reached first.
+        """
+        ordered = sorted(self.slots(who), key=lambda k: self.candidates[k][0][3])
+        chosen = [
+            (self.candidates[k][0][0], self.candidates[k][0][2], self.candidates[k][0][3])
+            for k in ordered
+        ]
+        return _pinned(self.candidates, self._ploidies, self.phi, who, chosen, self._tolerance)
+
+    def assignment_rows(self):
+        """(contributor, identity, share) per chromosome copy, for assignments.tsv."""
+        rows = []
+        for who in ("major", "minor"):
+            for k in self.slots(who):
+                identity, share = self.candidates[k]
+                rows.append((who, identity, share))
+        return rows
+
+    def possibility_rows(self, major_genotype):
+        """(contributor, genotype, reason) for every near-tie, or [] when neither side was one."""
+        rows = [("major", g, _zygosity(g)) for g in self.plausible["major"]]
+        rows += [("minor", g, _reason(g, major_genotype)) for g in self.plausible["minor"]]
+        if len(self.plausible["major"]) > 1 or len(self.plausible["minor"]) > 1:
+            return rows
+        return []
+
+
+class Deconvolution:
+    """Every locus in a sample, fitted once, with each output read off the same fits."""
+
+    def __init__(self, sample, model, config, phi, n_males=2, n_females=0):
+        self.phi = _clamp(phi)
+        self.fits = {}
+        for locus in sample.molecules:
+            candidates = candidate_alleles(sample, model, config, locus)
+            ploidies = _ploidy_options(locus, n_males, n_females)
+            if candidates and ploidies:
+                self.fits[locus] = LocusFit(locus, candidates, ploidies, self.phi, config.tolerance)
+
+    def profiles(self):
+        """(major, minor, major status, minor status), each keyed by locus."""
+        major = {locus: fit.genotype("major") for locus, fit in self.fits.items()}
+        minor = {locus: fit.genotype("minor") for locus, fit in self.fits.items()}
+        major_method = {locus: fit.status("major") for locus, fit in self.fits.items()}
+        minor_method = {locus: fit.status("minor") for locus, fit in self.fits.items()}
+        return major, minor, major_method, minor_method
+
+    def possibilities(self):
+        out = {}
+        for locus, fit in self.fits.items():
+            rows = fit.possibility_rows(fit.genotype("major"))
+            if rows:
+                out[locus] = rows
+        return out
+
+    def assignments(self):
+        return {locus: fit.assignment_rows() for locus, fit in self.fits.items()}
+
+    def identities(self):
+        return {
+            locus: {who: fit.identities(who) for who in ("major", "minor")}
+            for locus, fit in self.fits.items()
+        }
+
+
 def deconvolve(sample, model, config, phi, n_males=2, n_females=0):
     """Return four dicts keyed by locus: the major profile, the minor profile, and a per-contributor
     call status for each ("resolved", "unresolved" when a near-tie means the fit can't uniquely pin
     that contributor's genotype, or "not applicable" when they have no chromosome here). Autosomal
     loci give each contributor two alleles. Y loci go by the sex makeup qc worked out, since only a
     man has a Y to call."""
-    phi = _clamp(phi)
-    major, minor, major_method, minor_method = {}, {}, {}, {}
-    for locus in sample.molecules:
-        call = _call_locus(sample, model, config, locus, phi, n_males, n_females)
-        if call is not None:
-            major[locus], minor[locus], major_method[locus], minor_method[locus] = call
-    return major, minor, major_method, minor_method
+    return Deconvolution(sample, model, config, phi, n_males, n_females).profiles()
+
+
+def possibilities(sample, model, config, phi, major, n_males=2, n_females=0):
+    """Both contributors' near-ties, keyed by locus, as (contributor, genotype, reason) rows."""
+    return Deconvolution(sample, model, config, phi, n_males, n_females).possibilities()
+
+
+def assignments(sample, model, config, phi, n_males=2, n_females=0):
+    """Which molecule each called allele came from: {locus: [(contributor, identity, share)]}."""
+    return Deconvolution(sample, model, config, phi, n_males, n_females).assignments()
+
+
+def called_identities(sample, model, config, phi, n_males=2, n_females=0):
+    """{locus: {"major": [(snp, structure, ce), ...], "minor": [...]}}, in the profile's order."""
+    return Deconvolution(sample, model, config, phi, n_males, n_females).identities()
 
 
 def candidate_alleles(sample, model, config, locus):
@@ -51,84 +164,6 @@ def candidate_alleles(sample, model, config, locus):
     if kept <= 0:
         return []
     return [(identity, reads / kept) for identity, reads in ordered]
-
-
-def possibilities(sample, model, config, phi, major, n_males=2, n_females=0):
-    """Both contributors' near-ties, keyed by locus, as (contributor, genotype, reason) rows.
-
-    An unresolved contributor gets "." in the profile instead of one of several equally good
-    genotypes, so the ones it was choosing between are kept here rather than lost."""
-    phi = _clamp(phi)
-    result = {}
-    for locus in major:
-        candidates = candidate_alleles(sample, model, config, locus)
-        ploidies = _ploidy_options(locus, n_males, n_females)
-        if not candidates or not ploidies:
-            continue
-        rows = []
-        for genotype in _plausible(candidates, ploidies, phi, "major", config.tolerance):
-            rows.append(("major", genotype, _zygosity(genotype)))
-        for genotype in _plausible(candidates, ploidies, phi, "minor", config.tolerance):
-            rows.append(("minor", genotype, _reason(genotype, major[locus])))
-        # a contributor with one clear genotype has nothing to choose between, so only keep the
-        # loci where at least one of the two was actually a near-tie
-        if sum(1 for who, _g, _r in rows if who == "major") > 1 or (
-            sum(1 for who, _g, _r in rows if who == "minor") > 1
-        ):
-            result[locus] = rows
-    return result
-
-
-def assignments(sample, model, config, phi, n_males=2, n_females=0):
-    """Which molecule each called allele came from: {locus: [(contributor, identity, share)]}.
-
-    Same split _call_locus makes, but keeping the whole identity instead of just the CE.
-    """
-    phi = _clamp(phi)
-    result = {}
-    for locus in sample.molecules:
-        candidates = candidate_alleles(sample, model, config, locus)
-        ploidies = _ploidy_options(locus, n_males, n_females)
-        if not candidates or not ploidies:
-            continue
-        _best, major_slots, minor_slots = _best_split(candidates, ploidies, phi)
-        rows = []
-        for who, slots in (("major", major_slots), ("minor", minor_slots)):
-            for k in slots:
-                identity, share = candidates[k]
-                rows.append((who, identity, share))
-        if rows:
-            result[locus] = rows
-    return result
-
-
-def called_identities(sample, model, config, phi, n_males=2, n_females=0):
-    """{locus: {"major": [(snp, structure, ce), ...], "minor": [...]}}, in the profile's order.
-
-    The profile writes CE lengths, and a length is the one axis a length-only tool would also
-    have. This is what the length was called from: the flank haplotype and the block counts of
-    the atom each chromosome copy was matched to. Entry n lines up with allele n in the profile,
-    because both sort the copies by CE.
-    """
-    phi = _clamp(phi)
-    result = {}
-    for locus in sample.molecules:
-        candidates = candidate_alleles(sample, model, config, locus)
-        ploidies = _ploidy_options(locus, n_males, n_females)
-        if not candidates or not ploidies:
-            continue
-        _best, major_slots, minor_slots = _best_split(candidates, ploidies, phi)
-        entry = {}
-        for who, slots in (("major", major_slots), ("minor", minor_slots)):
-            ordered = sorted(slots, key=lambda k: candidates[k][0][3])
-            chosen = [
-                (candidates[k][0][0], candidates[k][0][2], candidates[k][0][3]) for k in ordered
-            ]
-            entry[who] = _pinned(
-                candidates, ploidies, phi, which=who, chosen=chosen, tolerance=config.tolerance
-            )
-        result[locus] = entry
-    return result
 
 
 def _pinned(candidates, ploidies, phi, which, chosen, tolerance):
@@ -189,30 +224,6 @@ def _ploidy_options(locus, n_males, n_females):
     if n_males == 1:
         return [(1, 0), (0, 1)]
     return []
-
-
-def _call_locus(sample, model, config, locus, phi, n_males, n_females):
-    candidates = candidate_alleles(sample, model, config, locus)
-    ploidies = _ploidy_options(locus, n_males, n_females)
-    if not candidates or not ploidies:
-        return None
-    _best, major_slots, minor_slots = _best_split(candidates, ploidies, phi)
-    # a genotype is the CE lengths of its chromosome copies (CE is the last field of the identity)
-    major_geno = sorted(candidates[k][0][3] for k in major_slots)
-    minor_geno = sorted(candidates[k][0][3] for k in minor_slots)
-    # a contributor is "resolved" only when its best genotype is the unique one within tolerance;
-    # a near-tie (another genotype fits about as well) leaves that contributor "unresolved"
-    major_method = _status(_plausible(candidates, ploidies, phi, "major", config.tolerance))
-    minor_method = _status(_plausible(candidates, ploidies, phi, "minor", config.tolerance))
-    return major_geno, minor_geno, major_method, minor_method
-
-
-def _status(plausible):
-    if plausible == [()]:
-        # nothing but the empty genotype fits, i.e. a woman at a Y locus. that isn't the same as
-        # not being able to tell, so it gets its own label
-        return "not applicable"
-    return "unresolved" if len(plausible) > 1 else "resolved"
 
 
 def _plausible(candidates, ploidies, phi, which, tolerance):

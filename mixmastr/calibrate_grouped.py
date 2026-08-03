@@ -12,7 +12,8 @@ from the right neighbourhood instead of no number, or a global average that woul
 times too high for a pentanucleotide.
 
 Writes one row per locus, each carrying its group's value, so the table drops straight into the
-pipeline in place of the per-locus one. Every locus takes the group's number, including the ones
+pipeline in place of the per-locus one. In these rows n_obs is the number of loci pooled, not the
+number of observations, because the spread beside it is pooled across those loci. Every locus takes the group's number, including the ones
 with a perfectly good measurement of their own - that is the point, since the question this
 answers is what pooling costs, not how to build the best table. It costs a lot at a locus whose
 own ratio is far from its group's: TH01 measures 0.015 and its group says 0.111, and peeling
@@ -57,12 +58,14 @@ def calibrate_grouped(
     lengths = unit_lengths(loci_dir)
     pooled_minus = defaultdict(list)
     pooled_plus = defaultdict(list)
+    per_locus = defaultdict(list)  # unit -> [(locus's n-1 fractions, its n+1 fractions), ...]
     for locus, (minus, plus) in seen.items():
         unit = lengths.get(locus)
         if unit is None:
             continue
         pooled_minus[unit] += minus
         pooled_plus[unit] += plus
+        per_locus[unit].append((minus, plus))
 
     groups = {}
     for unit, minus in pooled_minus.items():
@@ -70,9 +73,9 @@ def calibrate_grouped(
         groups[unit] = LocusStutter(
             sr_minus=fmean(minus),
             sr_plus=fmean(plus) if plus else 0.0,
-            sd_minus=stdev(minus) if len(minus) > 1 else 0.0,
-            sd_plus=stdev(plus) if len(plus) > 1 else 0.0,
-            n_obs=len(minus),
+            sd_minus=_pooled_sd(per_locus[unit], 0),
+            sd_plus=_pooled_sd(per_locus[unit], 1),
+            n_obs=len(per_locus[unit]),
         )
 
     # every locus in the catalogue gets its group's row, not only the ones with observations.
@@ -85,6 +88,28 @@ def calibrate_grouped(
     }
     StutterModel(ratios).to_tsv(stutter_out)
     return len(ratios), len(groups)
+
+
+def _pooled_sd(per_locus, direction):
+    """Within-locus spread, pooled across the group.
+
+    The spread the peel wants is how much one locus's ratio wobbles between measurements, because
+    it sets the band deciding whether a peak is stutter or an allele. Taking the sd over every
+    pooled observation measured something else: how far the loci sit from each other. TH01 at
+    0.015 against FGA at 0.16 is a real difference between two loci, not noise in either, and
+    feeding it in as noise makes the band far wider than the data warrants.
+
+    So pool the variances instead, weighted by degrees of freedom, which is the usual estimator
+    and leaves only the within-locus part.
+    """
+    numerator = 0.0
+    degrees = 0
+    for pair in per_locus:
+        values = pair[direction]
+        if len(values) > 1:
+            numerator += (len(values) - 1) * stdev(values) ** 2
+            degrees += len(values) - 1
+    return (numerator / degrees) ** 0.5 if degrees else 0.0
 
 
 def unit_lengths(loci_dir):

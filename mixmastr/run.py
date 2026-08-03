@@ -15,7 +15,7 @@ from pathlib import Path
 from mixmastr import __version__, loci
 from mixmastr.axes import AXIS_HEADER, axis_table
 from mixmastr.config import Config
-from mixmastr.deconvolve import assignments, called_identities, deconvolve, possibilities
+from mixmastr.deconvolve import Deconvolution
 from mixmastr.io import Sample
 from mixmastr.qc import AmplificationBaseline, qc_from_bam
 from mixmastr.stages.classify import classify
@@ -504,16 +504,11 @@ def main():
         f"  y={result.y_ratio}  informative={result.informative_ratio}  depth={result.depth_ratio}"
     )
 
-    major, minor, major_method, minor_method = deconvolve(
-        sample, model, config, result.phi, result.n_males, result.n_females
-    )
-    alternatives = possibilities(
-        sample, model, config, result.phi, major, result.n_males, result.n_females
-    )
-
-    identities = called_identities(
-        sample, model, config, result.phi, result.n_males, result.n_females
-    )
+    # one fit per locus, and all four output files read off it
+    fitted = Deconvolution(sample, model, config, result.phi, result.n_males, result.n_females)
+    major, minor, major_method, minor_method = fitted.profiles()
+    alternatives = fitted.possibilities()
+    identities = fitted.identities()
     for who, profile, method in (
         ("major", major, major_method),
         ("minor", minor, minor_method),
@@ -527,7 +522,7 @@ def main():
     write_possibilities(out_dir / "possibilities.tsv", alternatives, major_method, minor_method)
     write_assignments(
         out_dir / "assignments.tsv",
-        assignments(sample, model, config, result.phi, result.n_males, result.n_females),
+        fitted.assignments(),
         major_method,
         minor_method,
     )

@@ -138,7 +138,11 @@ haplotype frequencies the repo does not ship.
 **φ is a point estimate, not a fitted parameter.** It is chosen by priority: Y first, then the
 informative-SNP ratio, then depth. All three are max-type and biased away from 0.5, which is worst
 exactly where deconvolution is hardest. On the three 1:1 mixtures, truth 0.5, the Y estimator
-returns 0.53 to 0.55, the depth fit 0.58 and the flank-SNP ratio 0.78 to 0.80. Genotypes are conditioned on that single number rather than marginalised over an interval.
+returns 0.53 to 0.55, the depth fit 0.58 and the flank-SNP ratio 0.78 to 0.80. Genotypes are conditioned on that single number rather than marginalised over an interval. The
+interval that is reported says how much the estimate moves when the loci change, not how much the
+genotype call could move: the Y estimator uses a weighted standard error over the loci it kept,
+and the autosomal fit is bootstrapped over loci, since a grid search over a misfit sum has no
+surface to read an interval off. The flank-SNP ratio reports no interval at all.
 
 **Ambiguous reads are dropped, not shared.** A read whose flank bases do not pin it to exactly one
 haplotype is discarded and counted in `locus_status.tsv`. Base quality is not used, so a single
