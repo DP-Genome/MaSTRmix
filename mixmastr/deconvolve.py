@@ -135,11 +135,50 @@ def called_identities(sample, model, config, phi, n_males=2, n_females=0):
         entry = {}
         for who, slots in (("major", major_slots), ("minor", minor_slots)):
             ordered = sorted(slots, key=lambda k: candidates[k][0][3])
-            entry[who] = [
+            chosen = [
                 (candidates[k][0][0], candidates[k][0][2], candidates[k][0][3]) for k in ordered
             ]
+            entry[who] = _pinned(
+                candidates, ploidies, phi, which=who, chosen=chosen, tolerance=config.tolerance
+            )
         result[locus] = entry
     return result
+
+
+def _pinned(candidates, ploidies, phi, which, chosen, tolerance):
+    """`chosen`, with any copy blanked whose identity the fit did not actually pin.
+
+    The status is decided on CE alone, so two splits that agree on length but differ on the
+    haplotype or the block counts both count as the same genotype and the locus reads resolved.
+    _best_split then reports whichever it reached first. At C1_P1 VWA the major's CE 16 copy is
+    [TAGA]12_[CAGA]3 in one within-tolerance split and [TAGA]11_[CAGA]4 in another, and the
+    profile printed one of them as though it were established. Blank the ones that move.
+    """
+    rivals = []
+    for _ploidy, major_slots, minor_slots, residual in _all_splits(candidates, ploidies, phi):
+        slots = major_slots if which == "major" else minor_slots
+        ordered = sorted(slots, key=lambda k: candidates[k][0][3])
+        rivals.append(
+            (
+                residual,
+                tuple(candidates[k][0][3] for k in ordered),
+                [(candidates[k][0][0], candidates[k][0][2]) for k in ordered],
+            )
+        )
+    if not rivals:
+        return chosen
+    best = min(residual for residual, _ce, _identity in rivals)
+    lengths = tuple(ce for _snp, _structure, ce in chosen)
+    agreeing = [
+        identity
+        for residual, ce, identity in rivals
+        if residual <= best + tolerance and ce == lengths
+    ]
+    out = []
+    for index, (snp, structure, ce) in enumerate(chosen):
+        pinned = {identity[index] for identity in agreeing if index < len(identity)}
+        out.append((snp, structure, ce) if len(pinned) == 1 else (".", ".", ce))
+    return out
 
 
 def _clamp(phi):

@@ -1,6 +1,12 @@
 import pytest
 
-from mixmastr.deconvolve import _reason, candidate_alleles, deconvolve, minor_possibilities
+from mixmastr.deconvolve import (
+    _pinned,
+    _reason,
+    candidate_alleles,
+    deconvolve,
+    minor_possibilities,
+)
 from mixmastr.io import Sample
 from mixmastr.stutter import LocusStutter, StutterModel
 from tests.conftest import default_config
@@ -144,3 +150,23 @@ def test_reason_labels():
     assert _reason((11.0, 12.0), [15.0, 17.0]) == "heterozygous, distinct from major"
     assert _reason((13.0,), [13.0]) == "matches major Y"  # haploid Y, same allele as the major man
     assert _reason((11.0,), [13.0]) == "other Y allele"  # a different Y allele
+
+
+def test_an_identity_the_fit_did_not_pin_is_blanked_not_guessed():
+    # status is decided on CE alone, so two splits agreeing on length but differing on the
+    # haplotype both count as the same genotype and the locus reads resolved. _best_split then
+    # reports whichever it reached first, and the profile printed it as though it were settled.
+    candidates = [
+        (("A", "Xn", "[X]12", 12.0), 0.5),
+        (("T", "Xn", "[X]12", 12.0), 0.5),
+    ]
+    chosen = [("A", "[X]12", 12.0), ("A", "[X]12", 12.0)]
+    pinned = _pinned(candidates, [(2, 2)], 0.5, which="major", chosen=chosen, tolerance=0.0075)
+    assert pinned == [(".", ".", 12.0), (".", ".", 12.0)]
+
+
+def test_an_identity_with_nothing_to_confuse_it_is_kept():
+    solo = [(("A", "Xn", "[X]12", 12.0), 1.0)]
+    chosen = [("A", "[X]12", 12.0), ("A", "[X]12", 12.0)]
+    pinned = _pinned(solo, [(2, 2)], 0.5, which="major", chosen=chosen, tolerance=0.0075)
+    assert pinned == chosen
