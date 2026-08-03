@@ -153,8 +153,11 @@ class StutterModel:
             return dict(histogram)
 
         # what one peak throws onto another: the parent's stutter for that direction, times this
-        # neighbour's share of it. with a single neighbour the share is 1 and this is the old
-        # scalar behaviour.
+        # neighbour's share of it. the share is taken over the products that were actually seen,
+        # not over the whole lattice, so with a single observed product that product absorbs the
+        # parent's entire ratio. spreading it over every lattice neighbour instead is the obvious
+        # alternative and it is worse: measured on the shipped samples it adds 186 atoms and leaves
+        # residue standing, including a 110-read phantom allele at D21S11.
         def thrown(parent, step, ratio):
             targets = [(key, w) for key, w in neighbours(parent, step) if key in histogram]
             total = sum(w for _key, w in targets)

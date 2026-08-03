@@ -12,7 +12,12 @@ from the right neighbourhood instead of no number, or a global average that woul
 times too high for a pentanucleotide.
 
 Writes one row per locus, each carrying its group's value, so the table drops straight into the
-pipeline in place of the per-locus one.
+pipeline in place of the per-locus one. Every locus takes the group's number, including the ones
+with a perfectly good measurement of their own - that is the point, since the question this
+answers is what pooling costs, not how to build the best table. It costs a lot at a locus whose
+own ratio is far from its group's: TH01 measures 0.015 and its group says 0.111, and peeling
+TH01 with the grouped table folds a 200-read minor allele into the major that the per-locus
+table keeps. Use calibrate.py for a table to actually run with.
 
     python -m mixmastr.calibrate_grouped --single-source assets/single_source/combined_summary_sup5.2.tsv
 """
@@ -71,8 +76,9 @@ def calibrate_grouped(
             n_obs=len(minus),
         )
 
-    # every locus in the catalogue gets its group's row, not only the ones with observations,
-    # so a locus like PENTAD that has none still ends up callable
+    # every locus in the catalogue gets its group's row, not only the ones with observations.
+    # that is deliberate: it makes the table a clean measurement of what pooling does. it also
+    # means a locus like PENTAD, which nothing can measure, ends up callable.
     ratios = {
         locus: groups[unit]
         for locus, unit in lengths.items()

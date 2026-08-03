@@ -5,7 +5,7 @@ from mixmastr.deconvolve import (
     _reason,
     candidate_alleles,
     deconvolve,
-    minor_possibilities,
+    possibilities,
 )
 from mixmastr.io import Sample
 from mixmastr.stutter import LocusStutter, StutterModel
@@ -88,7 +88,7 @@ def test_candidates_are_the_top_atoms_by_depth():
     assert cands[0][1] > cands[1][1] > cands[2][1]
 
 
-def test_minor_possibilities_lists_a_tie():
+def test_possibilities_lists_a_minor_tie():
     # depths put the minor exactly between homozygous 13/13 and the shared 13/15, so both fit
     # equally well and should be listed rather than one being forced.
     sample, model = build(
@@ -98,8 +98,8 @@ def test_minor_possibilities_lists_a_tie():
     assert major["AUT0"] == [15.0, 15.0]
     assert major_method["AUT0"] == "resolved"  # the major is clear
     assert minor_method["AUT0"] == "unresolved"  # the minor is the near-tie
-    options = minor_possibilities(sample, model, default_config(), 0.75, major)
-    reasons = dict(options.get("AUT0", []))
+    rows = possibilities(sample, model, default_config(), 0.75, major)
+    reasons = {genotype: reason for who, genotype, reason in rows.get("AUT0", []) if who == "minor"}
     assert reasons.get((13.0, 13.0)) == "homozygous minor"
     assert reasons.get((13.0, 15.0)) == "heterozygous, one allele under major"  # 15 is the major's
 
@@ -143,7 +143,7 @@ def test_y_locus_gives_no_allele_to_a_female_contributor():
 
 
 def test_reason_labels():
-    # every branch of _reason, so the minor_possibilities column stays meaningful
+    # every branch of _reason, so the reason column in possibilities.tsv stays meaningful
     assert _reason((13.0, 13.0), [15.0, 15.0]) == "homozygous minor"
     assert _reason((13.0, 15.0), [15.0, 17.0]) == "heterozygous, one allele under major"
     assert _reason((15.0, 17.0), [15.0, 17.0]) == "heterozygous, both alleles under major"

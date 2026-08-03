@@ -127,3 +127,20 @@ def test_a_real_allele_one_repeat_down_is_not_eaten_as_stutter():
     ]
     alleles = model().resolve(molecules, "TEST")
     assert alleles[("A", "AGATn_AGACn", "[AGAT]10_[AGAC]7", 17.0)] == 90
+
+
+def test_a_lone_stutter_product_absorbs_the_whole_ratio():
+    # the parent's ratio is split over the products that were seen, not over the whole lattice.
+    # with one observed product that product takes all of it, which is what keeps the peel from
+    # leaving residue behind when a compound repeat's other products have no reads.
+    model = StutterModel({"AUT0": LocusStutter(0.10, 0.0, 0.0, 0.0, 9)})
+    # [AGAT]11_[AGAC]6 can lose a repeat in either block, but only one product has any reads
+    molecules = [
+        (".", "AGATn_AGACn", "[AGAT]11_[AGAC]6", 17.0, 1000.0),
+        (".", "AGATn_AGACn", "[AGAT]10_[AGAC]6", 16.0, 100.0),
+    ]
+    peeled = model.resolve(molecules, "AUT0")
+    assert sum(peeled.values()) == pytest.approx(1100.0)
+    # all 100 reads fold up: 0.10 of 1000 is exactly what the one observed product is expected
+    # to hold, so nothing is left standing as a second allele
+    assert len(peeled) == 1

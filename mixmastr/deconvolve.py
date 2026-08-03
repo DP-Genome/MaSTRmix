@@ -53,20 +53,6 @@ def candidate_alleles(sample, model, config, locus):
     return [(identity, reads / kept) for identity, reads in ordered]
 
 
-def minor_possibilities(sample, model, config, phi, major, n_males=2, n_females=0):
-    """For loci where more than one minor genotype fits about as well, list the plausible minor
-    genotypes with a short reason. Loci with a single clearly-best minor are left out."""
-    phi = _clamp(phi)
-    result = {}
-    for locus in major:
-        alternatives = _minor_alternatives(
-            sample, model, config, locus, phi, major[locus], n_males, n_females
-        )
-        if alternatives:
-            result[locus] = alternatives
-    return result
-
-
 def possibilities(sample, model, config, phi, major, n_males=2, n_females=0):
     """Both contributors' near-ties, keyed by locus, as (contributor, genotype, reason) rows.
 
@@ -283,17 +269,6 @@ def _score_splits(candidates, ploidy, phi):
                 predicted[k] += minor_copy
             residual = sum((candidates[i][1] - predicted[i]) ** 2 for i in index)
             yield major_slots, minor_slots, residual
-
-
-def _minor_alternatives(sample, model, config, locus, phi, major_alleles, n_males=2, n_females=0):
-    candidates = candidate_alleles(sample, model, config, locus)
-    ploidies = _ploidy_options(locus, n_males, n_females)
-    if not candidates or not ploidies:
-        return None
-    plausible = _plausible(candidates, ploidies, phi, "minor", config.tolerance)
-    if len(plausible) <= 1:
-        return None  # one clear minor, nothing to flag
-    return [(geno, _reason(geno, major_alleles)) for geno in plausible]
 
 
 def _zygosity(genotype):
