@@ -53,7 +53,7 @@ class SampleQC:
     n_males: int
     n_females: int
     phi: float | None  # major share, None when there's no ratio to give
-    ci: tuple  # only the Y estimator produces a real interval; the others repeat their point
+    ci: tuple  # how much phi moved across loci. the flank-SNP ratio has none and repeats its point
     ratio_source: str  # Y / autosomal / balanced / single-source / unsupported
     y_ratio: float | None
     informative_ratio: float | None
