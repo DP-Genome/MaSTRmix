@@ -468,6 +468,13 @@ def main():
         # nothing to deconvolve. report what qc found and stop here - with an exit code that
         # says which of the two it was.
         print(f"mixture ratio  {result.ratio_source}")
+        # the profile files are the documented output, so write them empty rather than leave the
+        # directory half-populated. a reader finding no minor_profile.tsv cannot tell a refused
+        # run from a crashed one; a header with no rows and the reason in locus_status.tsv can.
+        write_profile(out_dir / "major_profile.tsv", {}, {})
+        write_profile(out_dir / "minor_profile.tsv", {}, {})
+        write_possibilities(out_dir / "possibilities.tsv", {})
+        status.append(("-", f"no_profiles_{result.ratio_source}", "qc gave no mixture ratio"))
         write_locus_status(out_dir / "locus_status.tsv", status)
         write_manifest(out_dir / "run_manifest.json", args, config, result, inputs, counts)
         return EXIT_SINGLE_SOURCE if result.n_contributors == 1 else EXIT_UNSUPPORTED

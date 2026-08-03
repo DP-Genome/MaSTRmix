@@ -76,7 +76,7 @@ Written to `<out>/<mix>/`:
 | `assignments.tsv` | which molecule each called allele came from |
 | `locus_status.tsv` | every locus and what became of it, including the ones dropped |
 | `axis_report.tsv` | motifs per locus at the modal length: what the structure axis has to work with |
-| `run_manifest.json` | version, config, SHA-256 of every input table, tool versions, QC |
+| `run_manifest.json` | version, config, the options that change what gets called, SHA-256 of the config, both calibration tables, the panel, the locus bed, the amelogenin bed and the genome bam, tool versions, QC |
 
 An unresolved call writes `.` rather than a genotype, and the alternatives go to
 `possibilities.tsv`. Over the 16 scored skewed mixtures the truth was among those alternatives at

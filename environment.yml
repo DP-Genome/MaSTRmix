@@ -6,8 +6,10 @@ channels:
   - bioconda
 dependencies:
   - python=3.11
-  - minimap2
-  - samtools
+  # pinned: the run manifest records which versions produced a result, so an unpinned env
+  # cannot reproduce one
+  - minimap2=2.31
+  - samtools=1.21
   - pysam>=0.22
   # the readme tells you to run pytest, so the documented env has to contain it
   - pytest>=8

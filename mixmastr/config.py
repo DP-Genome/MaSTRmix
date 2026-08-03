@@ -1,6 +1,9 @@
-"""loaded once per run from config/default.toml.
-The idea is to have an immutable object so everything is consistent.
-values in the toml."""
+"""Every threshold the run uses, loaded once from config/default.toml.
+
+Frozen, so nothing can move a threshold halfway through a run, and with no defaults on the fields:
+the toml is the only place a value comes from, and a missing key is an error rather than a silent
+fallback.
+"""
 
 import tomllib
 from dataclasses import dataclass, fields

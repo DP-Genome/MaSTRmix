@@ -15,9 +15,17 @@ Y_PREFIXES = ("DYS", "YGATA")
 # sex markers Amelogenin
 SEX_MARKERS = {"AMEL", "AMELOGENIN"}
 
-# any loci to be excluded
-# DYS385 is multicopy and could be annoying
+# loci to leave out entirely. DYS385 is multicopy, so its two peaks are not two alleles and the
+# whole model is wrong there. exclude() replaces this for a different panel.
 EXCLUDE = {"DYS385"}
+
+
+def exclude(names):
+    """Replace the exclusion list. A different panel has different multicopy markers."""
+    EXCLUDE.clear()
+    EXCLUDE.update(name.upper() for name in names)
+    return len(EXCLUDE)
+
 
 # locus -> chromosome, empty until load_chromosomes runs
 _CHROMOSOMES = {}

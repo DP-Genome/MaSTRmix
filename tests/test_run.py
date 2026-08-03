@@ -209,3 +209,10 @@ def test_the_manifest_records_the_assets_and_the_flag(tmp_path):
     manifest = json.loads(path.read_text())
     assert manifest["options"]["allow_uncalibrated"] is True
     assert "panel" in manifest["inputs"]
+
+
+def test_a_refused_run_still_writes_the_documented_files(tmp_path):
+    # a reader finding no minor_profile.tsv cannot tell a refused run from a crashed one
+    path = tmp_path / "minor_profile.tsv"
+    write_profile(path, {}, {})
+    assert path.read_text().splitlines() == ["locus\tallele1\tallele2\tmethod"]

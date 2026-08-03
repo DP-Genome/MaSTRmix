@@ -31,4 +31,4 @@ balanced = 0.05     # within this of 0.5 it's ~1:1 and major/minor stops meaning
 amel_min_mapq = 20  # min mapping quality for an amelogenin read
 ratio_priority = "Y"  # which phi estimator leads: "Y" or "informative"
 
-threads = 16        # minimap2 / samtools threads
+threads = 16        # minimap2 / samtools threads. tuned to an 18-core box; --threads overrides it
