@@ -3,13 +3,32 @@ into one."""
 
 from mixmastr.io import Sample
 from mixmastr.run import (
+    EXIT_BAD_INPUT,
+    check_inputs,
     drop_uncalibrated,
+    main,
     write_assignments,
     write_locus_status,
+    write_manifest,
+    write_peeled,
     write_possibilities,
     write_profile,
+    write_tsv,
 )
 from mixmastr.stutter import LocusStutter, StutterModel
+from tests.conftest import default_config
+
+
+def main_with(argv):
+    """Run main() with a given argv, since it reads sys.argv through argparse."""
+    import sys
+
+    saved = sys.argv
+    sys.argv = ["mixmastr", *argv]
+    try:
+        return main()
+    finally:
+        sys.argv = saved
 
 
 def read(path):
@@ -113,3 +132,80 @@ def test_assignments_record_the_molecule_behind_each_called_allele(tmp_path):
         "VWA\tmajor\t16\tAACT\tAGATn\t[AGAT]16\t0.4467\tresolved",
         "VWA\tminor\t14\tGTTC\tTGGAn\t[TGGA]14\t0.0932\tunresolved",
     ]
+
+
+def test_check_inputs_names_every_missing_file_at_once(tmp_path):
+    # a run that dies on the first missing path makes you rerun to find the second
+    problems = check_inputs(
+        str(tmp_path / "nomix"),
+        str(tmp_path / "noassets"),
+        str(tmp_path / "no.toml"),
+        str(tmp_path / "no_stutter.tsv"),
+        str(tmp_path / "no_amp.tsv"),
+    )
+    joined = " ".join(problems)
+    for expected in ("per-locus reads dir", "genome bam", "assets dir", "config file"):
+        assert expected in joined
+    assert "panel not found" in joined  # the assets opened mid-run are checked too
+
+
+def test_main_refuses_a_missing_mixture_before_doing_any_work(tmp_path, capsys):
+    code = main_with(["nosuch", "--mixtures", str(tmp_path), "--out", str(tmp_path / "out")])
+    assert code == EXIT_BAD_INPUT
+    assert "not found" in capsys.readouterr().err
+
+
+def test_main_refuses_a_config_that_does_not_load(tmp_path, capsys):
+    mixture = tmp_path / "mix" / "M1"
+    (mixture / "iso").mkdir(parents=True)
+    (mixture / "genome.bam").write_bytes(b"")
+    bad = tmp_path / "bad.toml"
+    bad.write_text("noise = 0.1\n")  # missing every other key
+    code = main_with(
+        [
+            "M1",
+            "--mixtures",
+            str(tmp_path / "mix"),
+            "--out",
+            str(tmp_path / "out"),
+            "--config",
+            str(bad),
+        ]
+    )
+    assert code == EXIT_BAD_INPUT
+    assert "bad config file" in capsys.readouterr().err
+
+
+def test_write_tsv_and_write_peeled_round_trip(tmp_path):
+    path = tmp_path / "rows.tsv"
+    write_tsv(path, ("a", "b"), [(1, "x"), (2, "y")])
+    assert path.read_text().splitlines() == ["a\tb", "1\tx", "2\ty"]
+
+    model = StutterModel({"AUT0": LocusStutter(0.1, 0.0, 0.0, 0.0, 9)})
+    sample = Sample(
+        "m", {"AUT0": [(".", "AGATn", "[AGAT]12", 12.0, 100.0)]}, {"AUT0": 100.0}, set()
+    )
+    peeled = tmp_path / "peeled.tsv"
+    write_peeled(peeled, sample, model)
+    lines = peeled.read_text().splitlines()
+    assert lines[0].split("\t")[0] == "locus"
+    assert lines[1].startswith("AUT0\t")
+
+
+def test_the_manifest_records_the_assets_and_the_flag(tmp_path):
+    # the panel decides which loci have a SNP axis and --allow-uncalibrated decides which get
+    # called, so a manifest without them describes a different run
+    import argparse
+    import json
+
+    from mixmastr.qc import SampleQC
+
+    args = argparse.Namespace(
+        mixture="M1", allow_uncalibrated=True, loci_dir=None, mixtures="mix", out="out"
+    )
+    qc_result = SampleQC(2, 2, 0, 0.75, (0.7, 0.8), "Y", 0.75, None, 0.74)
+    path = tmp_path / "manifest.json"
+    write_manifest(path, args, default_config(), qc_result, {"panel": tmp_path}, {"loci": 40})
+    manifest = json.loads(path.read_text())
+    assert manifest["options"]["allow_uncalibrated"] is True
+    assert "panel" in manifest["inputs"]

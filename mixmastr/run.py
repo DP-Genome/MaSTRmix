@@ -194,8 +194,12 @@ def write_locus_status(path, status):
 
 
 def _sha256(path):
+    # streamed, because one of the things hashed is the whole-genome bam. read_bytes held the
+    # entire file in memory, and MemoryError is not an OSError so the guard below would not have
+    # caught it - the run would have died after the profiles were already written.
     try:
-        return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+        with open(path, "rb") as handle:
+            return hashlib.file_digest(handle, "sha256").hexdigest()
     except OSError:
         return None
 
@@ -217,6 +221,14 @@ def write_manifest(path, args, config, qc_result, inputs, counts):
     manifest = {
         "mixmastr_version": __version__,
         "mixture": args.mixture,
+        # --allow-uncalibrated changes which loci get called, so a manifest that omits it
+        # describes a different run from the one that happened
+        "options": {
+            "allow_uncalibrated": bool(args.allow_uncalibrated),
+            "loci_dir": str(args.loci_dir or ""),
+            "mixtures": str(args.mixtures),
+            "out": str(args.out),
+        },
         "inputs": {name: {"path": str(p), "sha256": _sha256(p)} for name, p in inputs.items()},
         "config": asdict(config),
         "tools": {
@@ -441,6 +453,11 @@ def main():
         "stutter": args.stutter,
         "amplification": args.amplification,
         "genome_bam": f"{mixture_dir}/genome.bam",
+        # the panel decides which loci have a SNP axis at all and the bed decides which locus is
+        # a Y, so a manifest without them cannot say what was run
+        "panel": args.panel or f"{args.assets}/{DEFAULT_PANEL}",
+        "db_bed": args.db_bed or f"{args.assets}/{DEFAULT_BED}",
+        "amelogenin_bed": amelogenin_bed,
     }
 
     print(

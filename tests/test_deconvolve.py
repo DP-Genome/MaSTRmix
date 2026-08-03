@@ -3,6 +3,8 @@ import pytest
 from mixmastr.deconvolve import (
     _pinned,
     _reason,
+    assignments,
+    called_identities,
     candidate_alleles,
     deconvolve,
     possibilities,
@@ -170,3 +172,30 @@ def test_an_identity_with_nothing_to_confuse_it_is_kept():
     chosen = [("A", "[X]12", 12.0), ("A", "[X]12", 12.0)]
     pinned = _pinned(solo, [(2, 2)], 0.5, which="major", chosen=chosen, tolerance=0.0075)
     assert pinned == chosen
+
+
+def test_possibilities_and_assignments_cover_the_three_output_files():
+    # possibilities.tsv, assignments.tsv and the profile identity columns are three of the six
+    # outputs and none of the functions producing them had a test
+    sample, model = build(
+        {"AUT0": [(".", "AGATn", "[AGAT]15", 15, 812), (".", "AGATn", "[AGAT]13", 13, 188)]}
+    )
+    config = default_config()
+    major, _minor, _mm, _nm = deconvolve(sample, model, config, 0.75)
+
+    rows = possibilities(sample, model, config, 0.75, major)
+    assert [who for who, _g, _r in rows["AUT0"]].count("minor") > 1  # the near-tie is listed
+
+    assigned = assignments(sample, model, config, 0.75)
+    who_by_ce = {(who, identity[3]) for who, identity, _share in assigned["AUT0"]}
+    assert ("major", 15.0) in who_by_ce  # the major's copies point at the atom they came from
+
+    identities = called_identities(sample, model, config, 0.75)
+    assert len(identities["AUT0"]["major"]) == 2  # one entry per chromosome copy
+    assert all(len(entry) == 3 for entry in identities["AUT0"]["major"])
+
+
+def test_a_locus_with_no_reads_is_left_out_rather_than_called():
+    sample, model = build({"AUT0": [(".", "AGATn", "[AGAT]15", 15, 0)]})
+    major, minor, _mm, _nm = deconvolve(sample, model, default_config(), 0.75)
+    assert "AUT0" not in major and "AUT0" not in minor

@@ -144,3 +144,41 @@ def test_a_lone_stutter_product_absorbs_the_whole_ratio():
     # all 100 reads fold up: 0.10 of 1000 is exactly what the one observed product is expected
     # to hold, so nothing is left standing as a second allele
     assert len(peeled) == 1
+
+
+def test_a_table_round_trips_through_the_tsv(tmp_path):
+    # from_tsv is what the pipeline actually loads, and nothing exercised it, so a change to the
+    # column order would only surface on a real run
+    path = tmp_path / "stutter.tsv"
+    StutterModel({"AUT0": LocusStutter(0.11, 0.04, 0.01, 0.02, 9)}).to_tsv(path)
+    back = StutterModel.from_tsv(path)
+    assert back.ratios["AUT0"].sr_minus == pytest.approx(0.11)
+    assert back.ratios["AUT0"].sr_plus == pytest.approx(0.04)
+    assert back.ratios["AUT0"].n_obs == 9
+    assert back.is_calibrated("AUT0") and not back.is_calibrated("NOPE")
+
+
+def test_a_junk_row_is_skipped_rather_than_killing_the_load(tmp_path):
+    path = tmp_path / "stutter.tsv"
+    path.write_text(
+        "locus\tsr_minus\tsr_plus\tsd_minus\tsd_plus\tn_obs\n"
+        "AUT0\t0.11\t0.04\t0.01\t0.02\t9\n"
+        "BAD\tnot_a_number\t0.04\t0.01\t0.02\t9\n"
+        "SHORT\t0.11\n"
+    )
+    model = StutterModel.from_tsv(path)
+    assert sorted(model.ratios) == ["AUT0"]
+
+
+def test_the_band_widens_with_the_measured_spread():
+    # every LocusStutter in the rest of the suite has zero spreads, so config.stutter_band_sd was
+    # never exercised. a peak inside ratio + band*sd is stutter; outside it is an allele.
+    molecules = [
+        (".", "AGATn", "[AGAT]12", 12.0, 1000.0),
+        (".", "AGATn", "[AGAT]11", 11.0, 150.0),
+    ]
+    tight = StutterModel({"AUT0": LocusStutter(0.10, 0.0, 0.01, 0.0, 9)}, band=2.0)
+    wide = StutterModel({"AUT0": LocusStutter(0.10, 0.0, 0.05, 0.0, 9)}, band=2.0)
+    # 150 of 1000 is 0.15: outside 0.10 + 2*0.01, inside 0.10 + 2*0.05
+    assert len(tight.resolve(molecules, "AUT0")) == 2
+    assert len(wide.resolve(molecules, "AUT0")) == 1
