@@ -93,8 +93,14 @@ class AmplificationBaseline:
 
     def dropouts(self, sample, min_fraction):
         """Loci that came in below min_fraction of their own expected share - the amplification
-        failed for them, so they shouldn't be called."""
-        total = sum(sample.depth.values())
+        failed for them, so they shouldn't be called.
+
+        The denominator counts only loci the baseline knows, because that is the set the expected
+        shares were measured over. Dividing by every locus in the sample compared a share taken
+        over one set against a baseline taken over another, and the mismatch scaled with how many
+        extra loci the run happened to carry.
+        """
+        total = sum(depth for locus, depth in sample.depth.items() if locus in self.shares)
         if total <= 0:
             return set()
         failed = set()
@@ -159,7 +165,12 @@ def _count(sample, model, keep, floor, config):
         if keep(locus):
             seen[len(call_alleles(sample, locus, model, floor))] += 1
     good = [n for n, count in seen.items() if count >= config.min_loci_agree]
-    return max(good) if good else (max(seen) if seen else 0)
+    if good:
+        return max(good)
+    # nothing reached the agreement floor. falling back to max(seen) let one locus set the count
+    # on its own, which is the thing the floor is there to stop, so take the most common count
+    # instead and let it be wrong quietly rather than wrong loudly.
+    return seen.most_common(1)[0][0] if seen else 0
 
 
 def _y_ratio(sample, model, config):
@@ -206,7 +217,12 @@ def _informative_ratio(sample, model, config):
             top = sorted(snp_reads.values(), reverse=True)
             if len(top) >= 2 and top[1] >= config.anchor * depth:
                 shares.append(top[0] / (top[0] + top[1]))
-    return median(shares) if shares else None
+    # a median of one is that one observation, and with ratio_priority "informative" it would set
+    # phi for the whole sample. two is the least that can disagree, so it is the floor. not a
+    # config knob: there is nothing to tune between "one" and "more than one".
+    if len(shares) < 2:
+        return None
+    return median(shares)
 
 
 def _autosomal_depth_ratio(sample, model, config):

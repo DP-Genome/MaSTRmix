@@ -52,6 +52,11 @@ def calibrate(
     profiles = _load_profiles(truth_dir, samples)
     barcodes = _match_barcodes(histograms, profiles)
 
+    if not barcodes:
+        raise RuntimeError(
+            f"no barcode in {single_source_path} matched any profile in {truth_dir}; "
+            "the tables would be empty"
+        )
     stutter = _calibrate_stutter(histograms, profiles, barcodes, min_gap)
     stutter.to_tsv(stutter_out)
 
@@ -231,6 +236,8 @@ def _match_barcodes(histograms, profiles):
     Inferred rather than declared so a new barcode doesn't need a mapping file kept in step, but
     it is reported, and a barcode that matches nothing is left out of the stutter calibration.
     """
+    if not profiles:
+        raise RuntimeError("no reference profiles to match barcodes against")
     matched = {}
     for barcode in sorted({b for b, _locus in histograms}):
         scores = dict.fromkeys(profiles, 0)
@@ -249,13 +256,20 @@ def _match_barcodes(histograms, profiles):
             continue  # no profiles to match against, so nothing can be said about this barcode
         best = max(scores, key=scores.get)
         rivals = [scores[s] for s in scores if s != best]
+        # how many autosomal loci this barcode produced at all. the profile has to cover a decent
+        # share of them, or a profile naming one locus matches on one agreement. relative rather
+        # than an absolute count, so nothing here assumes how big a panel is.
+        available = len(
+            {locus for (b, locus) in histograms if b == barcode and loci.is_autosomal(locus)}
+        )
         # judge a profile on the loci it and this barcode both cover, not on the whole panel.
         # counting every panel locus meant a profile covering less than 80% of the panel could
         # never clear the bar however well it agreed, and both tables came out empty. a real match
         # also beats every other profile outright - here it is 22 against 2 - so requiring that
         # rules out a thin profile matching by luck without inventing a minimum panel size.
+        covers = scored[best] >= 0.5 * available
         agrees = scored[best] and scores[best] >= 0.8 * scored[best]
-        if agrees and (not rivals or scores[best] > max(rivals)):
+        if covers and agrees and (not rivals or scores[best] > max(rivals)):
             matched[barcode] = best
     return matched
 
@@ -277,6 +291,12 @@ def _load_histograms(path):
     histograms = defaultdict(lambda: defaultdict(float))
     with open(path) as handle:
         col = {name: i for i, name in enumerate(handle.readline().rstrip("\n").split("\t"))}
+        needed = ["Barcode", "Locus", "CE_Number", "RawCounts"]
+        missing = [name for name in needed if name not in col]
+        if missing:
+            # the per-row try used to swallow the KeyError, so a table with different headers
+            # calibrated on nothing and the run reported success with two empty files
+            raise RuntimeError(f"{path}: no column named {missing}, found {sorted(col)}")
         for line in handle:
             fields = line.rstrip("\n").split("\t")
             try:

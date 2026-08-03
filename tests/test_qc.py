@@ -88,20 +88,23 @@ def test_balanced_mixture_flagged():
 
 def test_informative_priority_uses_the_flank_snp_ratio():
     # with ratio_priority = "informative" a shared length that splits 70/30 by flank SNP drives
-    # phi, and the Y ratio is skipped entirely
+    # phi, and the Y ratio is skipped entirely. two informative loci, because a median of one is
+    # that one observation and the estimator refuses it
     four = [(10, 300), (13, 300), (16, 300), (19, 300)]
-    names = ["AUT0", "AUT1", "INF0"]
+    names = ["AUT0", "AUT1", "INF0", "INF1"]
     model = StutterModel({n: LocusStutter(0.08, 0.04, 0.0, 0.0, 9) for n in names})
+    split = [
+        ("A", "AGATn", "[AGAT]12", 12.0, 700),
+        ("T", "AGATn", "[AGAT]12", 12.0, 300),
+    ]  # shared length, 70/30
     mol = {
         "AUT0": [(".", "AGATn", f"[AGAT]{ce}", float(ce), n) for ce, n in four],
         "AUT1": [(".", "AGATn", f"[AGAT]{ce}", float(ce), n) for ce, n in four],
-        "INF0": [
-            ("A", "AGATn", "[AGAT]12", 12.0, 700),
-            ("T", "AGATn", "[AGAT]12", 12.0, 300),
-        ],  # shared length, 70/30
+        "INF0": split,
+        "INF1": split,
     }
-    depth = {"AUT0": 1200, "AUT1": 1200, "INF0": 1000}
-    sample = Sample("test", mol, depth, {"INF0"})
+    depth = {"AUT0": 1200, "AUT1": 1200, "INF0": 1000, "INF1": 1000}
+    sample = Sample("test", mol, depth, {"INF0", "INF1"})
     r = qc(sample, model, default_config(ratio_priority="informative"))
     assert r.ratio_source == "informative"
     assert r.phi == pytest.approx(0.7, abs=0.02)
