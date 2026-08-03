@@ -18,3 +18,6 @@ dist/
 # os
 .DS_Store
 .coverage
+
+# figures are rebuilt by analysis/, not committed until they are right
+analysis/figures/out/

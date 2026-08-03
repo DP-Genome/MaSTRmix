@@ -142,8 +142,10 @@ def flank_snps(genome_bam, panel_path, db_bed, config):
                         base = read.query_sequence[pr.query_position]
                         # a base that is neither allele is a miscall, not a third allele. calling
                         # it missing costs that one position; leaving it in cost the whole read,
-                        # because phasing drops a haplotype matching nothing.
-                        if ref != "." and base not in (ref, alt):
+                        # because phasing drops a haplotype matching nothing. alt carries every
+                        # allele at a multi-allelic site, comma joined, so it has to be split -
+                        # comparing against the whole string marked real alt bases as miscalls.
+                        if ref != "." and base != ref and base not in alt.split(","):
                             base = "."
                     rows.append((locus, read.query_name, chrom, pos, rsid, ref, alt, base))
     if absent and len(absent) == len({chrom for _l, chrom, *_rest in snps}):

@@ -262,11 +262,9 @@ def _match_barcodes(histograms, profiles):
         available = len(
             {locus for (b, locus) in histograms if b == barcode and loci.is_autosomal(locus)}
         )
-        # judge a profile on the loci it and this barcode both cover, not on the whole panel.
-        # counting every panel locus meant a profile covering less than 80% of the panel could
-        # never clear the bar however well it agreed, and both tables came out empty. a real match
-        # also beats every other profile outright - here it is 22 against 2 - so requiring that
-        # rules out a thin profile matching by luck without inventing a minimum panel size.
+        # judged on the loci both cover, not on the whole panel: counting every panel locus meant
+        # a profile missing a fifth of it could never clear the bar, and both tables came out
+        # empty. the coverage and rival tests stop a thin profile matching on one lucky locus.
         covers = scored[best] >= 0.5 * available
         agrees = scored[best] and scores[best] >= 0.8 * scored[best]
         if covers and agrees and (not rivals or scores[best] > max(rivals)):

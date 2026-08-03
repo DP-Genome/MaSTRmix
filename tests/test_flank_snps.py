@@ -192,3 +192,16 @@ def test_a_panel_locus_with_no_bed_row_is_skipped_not_guessed(tmp_path):
     spans = load_str_spans(bed(tmp_path))
     kept = load_flank_snps(panel(tmp_path, [("NOSUCH", 100, 0.3)]), spans, config())
     assert kept == []
+
+
+def test_a_real_alt_at_a_multi_allelic_site_is_kept(tmp_path):
+    # the panel carries every alt at a position, comma joined. testing membership against the
+    # whole string marked genuine alt bases as miscalls and cost a correct call at C1_P3 VWA.
+    path = tmp_path / "panel.tsv"
+    path.write_text(
+        "locus\tchr_hg38\tpos_hg38\tMAF_global\trsid\tref\talt\n"
+        f"AUT0\t{CONTIG}\t150\t0.3\trs150\tA\tT,G\n"
+    )
+    bam = make_bam(tmp_path, [spanning("r1", "T"), spanning("r2", "G"), spanning("r3", "C")])
+    rows = flank_snps(bam, str(path), bed(tmp_path), config())
+    assert bases_at(rows) == [".", "G", "T"]  # T and G are both real alts, C is the miscall
