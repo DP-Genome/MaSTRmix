@@ -41,12 +41,11 @@ def run(command):
 
 
 def read_count(bam):
-    total = 0
-    for line in run(["samtools", "idxstats", str(bam)]).splitlines():
-        fields = line.split("\t")
-        if len(fields) >= 3:
-            total += int(fields[2])
-    return total
+    # mapped primary reads: 0x904 drops secondary, supplementary and unmapped. idxstats counted
+    # records instead, and the samples differ a lot in how many extra alignments they carry (96807
+    # secondary in Promega2800M against 34144 in ControlDNA007), so dividing a target in reads by a
+    # count in records thinned each component by its own multi-mapping burden and skewed the ratio.
+    return int(run(["samtools", "view", "-c", "-F", "0x904", str(bam)]).strip())
 
 
 def _header(handle):
