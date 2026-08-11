@@ -5,10 +5,14 @@
 *.fastq.gz
 output/*
 !output/.gitkeep
+# local development runs, never committed
+output/Development_Data/
 runs/
 # mixtures are gigabytes of reads, rebuilt by analysis/build_mixtures.py
 input/*
 !input/.gitkeep
+# local development data, never committed
+input/Development_Data/
 # python
 __pycache__/
 *.pyc
