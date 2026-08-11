@@ -107,10 +107,11 @@ def test_a_site_under_the_maf_floor_is_dropped(tmp_path):
 
 
 def test_a_position_listed_twice_is_only_taken_once(tmp_path):
-    # the y panel lists the DYS389I/II overlap under both loci, so a position can repeat
+    # the same row twice must not double the site or its alt - an alt joins only when it is new
     spans = load_str_spans(bed(tmp_path))
     rows = [("AUT0", 100, 0.3), ("AUT0", 100, 0.3)]
-    assert len(load_flank_snps(panel(tmp_path, rows), spans, config())) == 1
+    kept = load_flank_snps(panel(tmp_path, rows), spans, config())
+    assert [(snp[2], snp[5]) for snp in kept] == [(100, "T")]
 
 
 def test_an_excluded_locus_contributes_nothing(tmp_path):
@@ -217,3 +218,47 @@ def test_a_real_alt_at_a_multi_allelic_site_is_kept(tmp_path):
     bam = make_bam(tmp_path, [spanning("r1", "T"), spanning("r2", "G"), spanning("r3", "C")])
     rows = flank_snps(bam, str(path), bed(tmp_path), config())
     assert bases_at(rows) == [".", "G", "T"]  # T and G are both real alts, C is the miscall
+
+
+def test_a_multi_allelic_site_keeps_every_alt_that_clears_the_floor(tmp_path):
+    # the shipped panel writes one row per alt. before the merge only the first row survived,
+    # and a read carrying the second alt was recorded as a miscall
+    path = tmp_path / "panel.tsv"
+    path.write_text(
+        "locus\tchr_hg38\tpos_hg38\tMAF_global\trsid\tref\talt\n"
+        f"AUT0\t{CONTIG}\t150\t0.3\trs150\tA\tT\n"
+        f"AUT0\t{CONTIG}\t150\t0.2\trs150\tA\tG\n"
+    )
+    snps = load_flank_snps(str(path), load_str_spans(bed(tmp_path)), config())
+    assert [(s[0], s[2], s[5]) for s in snps] == [("AUT0", 150, "T,G")]
+    bam = make_bam(tmp_path, [spanning("r1", "G")])
+    assert bases_at(flank_snps(bam, str(path), bed(tmp_path), config())) == ["G"]
+
+
+def test_a_second_alt_below_the_maf_floor_stays_out(tmp_path):
+    # the floor gates each alt on its own frequency, merged or not
+    path = tmp_path / "panel.tsv"
+    path.write_text(
+        "locus\tchr_hg38\tpos_hg38\tMAF_global\trsid\tref\talt\n"
+        f"AUT0\t{CONTIG}\t150\t0.3\trs150\tA\tT\n"
+        f"AUT0\t{CONTIG}\t150\t0.001\trs150\tA\tG\n"
+    )
+    snps = load_flank_snps(str(path), load_str_spans(bed(tmp_path)), config())
+    assert [s[5] for s in snps] == ["T"]
+
+
+def test_a_cross_locus_repeat_keeps_its_first_claim(tmp_path):
+    # the y panel lists the DYS389I/II overlap under both loci - that is two claims on one
+    # position, not one site's alts, so nothing merges
+    bedpath = tmp_path / "DB.bed"
+    bedpath.write_text(
+        f"{CONTIG}\t{SPAN_START}\t{SPAN_END}\tAUT0\n{CONTIG}\t{SPAN_START}\t{SPAN_END}\tAUT1\n"
+    )
+    path = tmp_path / "panel.tsv"
+    path.write_text(
+        "locus\tchr_hg38\tpos_hg38\tMAF_global\trsid\tref\talt\n"
+        f"AUT0\t{CONTIG}\t150\t0.3\trs150\tA\tT\n"
+        f"AUT1\t{CONTIG}\t150\t0.3\trs150\tA\tG\n"
+    )
+    snps = load_flank_snps(str(path), load_str_spans(str(bedpath)), config())
+    assert [(s[0], s[5]) for s in snps] == [("AUT0", "T")]

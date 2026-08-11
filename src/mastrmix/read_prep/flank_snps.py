@@ -49,8 +49,8 @@ def _column(col, names, path):
 
 
 def load_flank_snps(panel_path, spans, config):
-    # panel SNPs kept as flanks only: outside the repeat, above the MAF floor, one per position
-    snps, seen = [], set()
+    # panel SNPs kept as flanks only: outside the repeat, above the MAF floor, one entry per site
+    snps, seen = [], {}
     missing_span = set()
     with open(panel_path) as handle:
         header = handle.readline().rstrip("\n").split("\t")
@@ -76,18 +76,23 @@ def load_flank_snps(panel_path, spans, config):
             # to the left of the repeat and is a flank. <= counted it as inside and dropped it
             in_str = span and span[0] < int(pos) <= span[1]
             maf_ok = float(f[maf_at]) >= config.min_maf
-            if loci.is_excluded(locus) or in_str or not maf_ok or (chrom, pos) in seen:
+            if loci.is_excluded(locus) or in_str or not maf_ok:
                 continue
-            seen.add((chrom, pos))
+            ref = f[col["ref"]] if "ref" in col else "."
+            alt = f[col["alt"]] if "alt" in col else "."
+            prior = seen.get((chrom, pos))
+            if prior is not None:
+                kept = snps[prior]
+                # the panel writes a multi-allelic site as one row per alt, so a repeat of the
+                # same site folds its alt into the kept row. a cross-locus repeat (the DYS389I/II
+                # overlap) is a different claim on the position, and the first one keeps it
+                same_site = kept[0] == locus and kept[4] == ref
+                if same_site and alt != "." and alt not in kept[5].split(","):
+                    snps[prior] = kept[:5] + (alt if kept[5] == "." else f"{kept[5]},{alt}",)
+                continue
+            seen[(chrom, pos)] = len(snps)
             snps.append(
-                (
-                    locus,
-                    chrom,
-                    int(pos),
-                    f[col["rsid"]] if "rsid" in col else ".",
-                    f[col["ref"]] if "ref" in col else ".",
-                    f[col["alt"]] if "alt" in col else ".",
-                )
+                (locus, chrom, int(pos), f[col["rsid"]] if "rsid" in col else ".", ref, alt)
             )
     if missing_span:
         print(
