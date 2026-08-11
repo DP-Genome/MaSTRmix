@@ -20,7 +20,7 @@ own ratio is far from its group's: TH01 measures 0.015 and its group says 0.111,
 TH01 with the grouped table folds a 200-read minor allele into the major that the per-locus
 table keeps. Use calibrate.py for a table to actually run with.
 
-    python -m mixmastr.sample_analysis.calibrate_grouped --single-source assets/single_source/combined_summary_sup5.2.tsv
+    python -m mastrmix.sample_analysis.calibrate_grouped --single-source assets/single_source/combined_summary_sup5.2.tsv
 """
 
 import argparse
@@ -29,15 +29,15 @@ from collections import defaultdict
 from pathlib import Path
 from statistics import fmean, mode, stdev
 
-from mixmastr import loci, motif
-from mixmastr.sample_analysis.calibrate import (
+from mastrmix import loci, motif
+from mastrmix.sample_analysis.calibrate import (
     MIN_GAP,
     _load_histograms,
     _load_profiles,
     _match_barcodes,
     observations,
 )
-from mixmastr.sample_analysis.stutter import LocusStutter, StutterModel
+from mastrmix.sample_analysis.stutter import LocusStutter, StutterModel
 
 
 def calibrate_grouped(
@@ -141,7 +141,7 @@ def unit_lengths(loci_dir):
 
 def main():
     parser = argparse.ArgumentParser(
-        prog="mixmastr-calibrate-grouped",
+        prog="mastrmix-calibrate-grouped",
         description="build the stutter table with loci pooled by repeat unit length",
     )
     parser.add_argument(

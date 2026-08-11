@@ -18,14 +18,14 @@ import sys
 from collections import defaultdict
 from pathlib import Path
 
-# run as a script from anywhere, so src has to be on the path before mixmastr imports
+# run as a script from anywhere, so src has to be on the path before mastrmix imports
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
-from mixmastr import loci  # noqa: E402
-from mixmastr.config import Config  # noqa: E402
-from mixmastr.deconvolution import deconvolve as dc  # noqa: E402
-from mixmastr.io import Sample, load_truth  # noqa: E402
-from mixmastr.sample_analysis.stutter import StutterModel  # noqa: E402
+from mastrmix import loci  # noqa: E402
+from mastrmix.config import Config  # noqa: E402
+from mastrmix.deconvolution import deconvolve as dc  # noqa: E402
+from mastrmix.io import Sample, load_truth  # noqa: E402
+from mastrmix.sample_analysis.stutter import StutterModel  # noqa: E402
 
 CALLS_HEADER = [
     "mixture",

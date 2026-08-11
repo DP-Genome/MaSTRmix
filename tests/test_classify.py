@@ -10,8 +10,8 @@ import shutil
 
 import pytest
 
-from mixmastr import loci
-from mixmastr.read_prep.classify import (
+from mastrmix import loci
+from mastrmix.read_prep.classify import (
     _classify_locus,
     _feed_unique,
     _stderr_text,

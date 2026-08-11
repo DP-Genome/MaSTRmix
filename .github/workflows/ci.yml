@@ -31,6 +31,6 @@ jobs:
       - run: pytest -q
       # the console script is declared in pyproject and nothing else here would notice if it
       # stopped resolving or an import broke on a clean install
-      - run: mixmastr --help
-      - run: mixmastr-calibrate --help
-      - run: mixmastr-calibrate-grouped --help
+      - run: mastrmix --help
+      - run: mastrmix-calibrate --help
+      - run: mastrmix-calibrate-grouped --help

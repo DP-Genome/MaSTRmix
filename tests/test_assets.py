@@ -3,9 +3,9 @@
 import glob
 from collections import defaultdict
 
-from mixmastr import motif
-from mixmastr.read_prep.patterns import ANNOTATION, PREFIX
-from mixmastr.sample_analysis.calibrate import calibrate
+from mastrmix import motif
+from mastrmix.read_prep.patterns import ANNOTATION, PREFIX
+from mastrmix.sample_analysis.calibrate import calibrate
 
 
 def catalogue():

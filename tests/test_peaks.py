@@ -1,6 +1,6 @@
-from mixmastr.io import Sample
-from mixmastr.sample_analysis.peaks import call_alleles
-from mixmastr.sample_analysis.stutter import LocusStutter, StutterModel
+from mastrmix.io import Sample
+from mastrmix.sample_analysis.peaks import call_alleles
+from mastrmix.sample_analysis.stutter import LocusStutter, StutterModel
 
 
 def model():

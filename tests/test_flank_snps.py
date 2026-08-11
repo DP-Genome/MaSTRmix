@@ -7,8 +7,8 @@ is quicker to read than a binary fixture and cannot drift away from what the tes
 import pysam
 import pytest
 
-from mixmastr import loci
-from mixmastr.read_prep.flank_snps import flank_snps, load_flank_snps, load_str_spans
+from mastrmix import loci
+from mastrmix.read_prep.flank_snps import flank_snps, load_flank_snps, load_str_spans
 from tests.conftest import default_config
 
 # the repeat sits at bed 200-260, so in 1-based terms it covers 201 through 260

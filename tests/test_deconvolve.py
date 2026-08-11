@@ -1,6 +1,6 @@
 import pytest
 
-from mixmastr.deconvolution.deconvolve import (
+from mastrmix.deconvolution.deconvolve import (
     _pinned,
     _reason,
     assignments,
@@ -9,8 +9,8 @@ from mixmastr.deconvolution.deconvolve import (
     deconvolve,
     possibilities,
 )
-from mixmastr.io import Sample
-from mixmastr.sample_analysis.stutter import LocusStutter, StutterModel
+from mastrmix.io import Sample
+from mastrmix.sample_analysis.stutter import LocusStutter, StutterModel
 from tests.conftest import default_config
 
 

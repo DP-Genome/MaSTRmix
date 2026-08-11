@@ -15,7 +15,7 @@ import sys
 import tempfile
 import threading
 
-from mixmastr import loci
+from mastrmix import loci
 
 # how the upstream binning tool names a per-locus bam. the locus is whatever precedes this.
 ISO_PATTERN = "_{mix}.bam_alignment.sorted.bam"

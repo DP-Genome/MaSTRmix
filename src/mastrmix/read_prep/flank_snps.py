@@ -12,7 +12,7 @@ import sys
 
 import pysam
 
-from mixmastr import loci
+from mastrmix import loci
 
 # a panel does not have to spell its columns the way this one does. first match wins.
 CHROM_COLUMNS = ("chr_hg38", "chrom", "chr", "chromosome")

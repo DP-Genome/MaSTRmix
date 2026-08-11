@@ -5,7 +5,7 @@ allele before anything downstream sees the peaks.
 from collections import defaultdict
 from dataclasses import dataclass
 
-from mixmastr import motif
+from mastrmix import motif
 
 
 def _order(key):

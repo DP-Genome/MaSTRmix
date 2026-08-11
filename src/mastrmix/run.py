@@ -1,7 +1,7 @@
 """Driver for one mixture: run the five stages (reads -> molecules.tsv), then work out how
 many people are in the sample, the mixture ratio, and finally the two profiles.
 
-Run it like:  mixmastr C1_P3 --mixtures /path/to/mixtures
+Run it like:  mastrmix C1_P3 --mixtures /path/to/mixtures
 """
 
 import argparse
@@ -12,18 +12,18 @@ import sys
 from dataclasses import asdict, replace
 from pathlib import Path
 
-from mixmastr import __version__, loci
-from mixmastr.config import Config
-from mixmastr.deconvolution.deconvolve import Deconvolution
-from mixmastr.io import Sample
-from mixmastr.read_prep.classify import classify
-from mixmastr.read_prep.flank_snps import flank_snps
-from mixmastr.read_prep.join import join
-from mixmastr.read_prep.patterns import patterns
-from mixmastr.read_prep.phasing import phasing
-from mixmastr.sample_analysis.axes import AXIS_HEADER, axis_table
-from mixmastr.sample_analysis.qc import AmplificationBaseline, qc_from_bam
-from mixmastr.sample_analysis.stutter import StutterModel
+from mastrmix import __version__, loci
+from mastrmix.config import Config
+from mastrmix.deconvolution.deconvolve import Deconvolution
+from mastrmix.io import Sample
+from mastrmix.read_prep.classify import classify
+from mastrmix.read_prep.flank_snps import flank_snps
+from mastrmix.read_prep.join import join
+from mastrmix.read_prep.patterns import patterns
+from mastrmix.read_prep.phasing import phasing
+from mastrmix.sample_analysis.axes import AXIS_HEADER, axis_table
+from mastrmix.sample_analysis.qc import AmplificationBaseline, qc_from_bam
+from mastrmix.sample_analysis.stutter import StutterModel
 
 # where the assets sit under --assets. named so a different panel or catalogue can be pointed at
 # without renaming files on disk, which was the only way before.
@@ -219,7 +219,7 @@ def write_manifest(path, args, config, qc_result, inputs, counts):
     # the tables, the tool versions and the qc numbers. none of that was recorded anywhere before,
     # so a profile on its own couldn't be traced back to what produced it.
     manifest = {
-        "mixmastr_version": __version__,
+        "mastrmix_version": __version__,
         "mixture": args.mixture,
         # --allow-uncalibrated changes which loci get called, so a manifest that omits it
         # describes a different run from the one that happened
@@ -314,7 +314,7 @@ def drop_uncalibrated(sample, model, status, allow):
 
 def main():
     parser = argparse.ArgumentParser(
-        prog="mixmastr", description="STR mixture pipeline for one sample"
+        prog="mastrmix", description="STR mixture pipeline for one sample"
     )
     parser.add_argument("mixture", help="mixture name, e.g. C1_P3")
     parser.add_argument(

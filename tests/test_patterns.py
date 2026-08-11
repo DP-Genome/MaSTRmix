@@ -1,6 +1,6 @@
 """turning per-read SNP bases into an aligned pattern, one char per position."""
 
-from mixmastr.read_prep.patterns import ANNOTATION, PREFIX, patterns
+from mastrmix.read_prep.patterns import ANNOTATION, PREFIX, patterns
 
 PANEL = "assets/panels/final_panel_hg38.tsv"
 

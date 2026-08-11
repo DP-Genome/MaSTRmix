@@ -2,7 +2,7 @@
 
 from collections import Counter
 
-from mixmastr.read_prep.phasing import _assign, _compatible, phasing
+from mastrmix.read_prep.phasing import _assign, _compatible, phasing
 from tests.conftest import default_config
 
 

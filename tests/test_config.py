@@ -2,7 +2,7 @@
 
 import pytest
 
-from mixmastr.config import Config
+from mastrmix.config import Config
 
 SHIPPED = "config/default.toml"
 

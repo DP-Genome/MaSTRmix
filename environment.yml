@@ -1,6 +1,6 @@
-# minimal env for MixMaSTR. the pipeline shells out to minimap2 and samtools, so they have to be
+# minimal env for MaSTRmix. the pipeline shells out to minimap2 and samtools, so they have to be
 # on PATH - that is why this is a conda env and not just a pip install.
-name: mixmastr
+name: mastrmix
 channels:
   - conda-forge
   - bioconda

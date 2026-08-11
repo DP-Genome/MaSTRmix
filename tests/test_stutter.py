@@ -1,6 +1,6 @@
 import pytest
 
-from mixmastr.sample_analysis.stutter import LocusStutter, StutterModel
+from mastrmix.sample_analysis.stutter import LocusStutter, StutterModel
 
 
 def model():

@@ -2,7 +2,7 @@
 
 import pytest
 
-from mixmastr import motif
+from mastrmix import motif
 
 
 def test_parses_the_bracketed_unit_spelling():

@@ -1,6 +1,6 @@
 """The structure-axis measurement: it has to read the full motif, not the coarse label."""
 
-from mixmastr.sample_analysis.axes import axis_table, motif_from_contig
+from mastrmix.sample_analysis.axes import axis_table, motif_from_contig
 
 
 def test_motif_is_read_off_the_contig_name():

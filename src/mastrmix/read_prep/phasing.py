@@ -17,7 +17,7 @@ have come from, so the counts stay whole.
 
 from collections import Counter, defaultdict
 
-from mixmastr import motif
+from mastrmix import motif
 
 
 def phasing(pattern_rows, legend_rows, config):

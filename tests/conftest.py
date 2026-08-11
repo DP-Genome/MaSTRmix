@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from mixmastr.config import Config
+from mastrmix.config import Config
 
 # the suite reads the shipped assets, and did so by relative path, so it only passed from the
 # repo root

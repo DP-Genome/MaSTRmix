@@ -16,7 +16,7 @@ reading one axis at a time are gone.
 
 from itertools import combinations_with_replacement
 
-from mixmastr import loci
+from mastrmix import loci
 
 
 class LocusFit:
