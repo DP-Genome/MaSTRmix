@@ -3,10 +3,12 @@
 *.bai
 *.fastq
 *.fastq.gz
-output/
+output/*
+!output/.gitkeep
 runs/
 # mixtures are gigabytes of reads, rebuilt by analysis/build_mixtures.py
-input/
+input/*
+!input/.gitkeep
 # python
 __pycache__/
 *.pyc
