@@ -24,6 +24,17 @@ def test_call_alleles_keeps_peaks_above_the_floor():
     assert ("A", 14.0) not in called
 
 
+def test_a_peak_exactly_at_the_floor_is_kept():
+    # the cutoff is inclusive, so a minor sitting exactly at floor * depth is still called
+    molecules = [
+        ("A", "AGATn", "[AGAT]15", 15.0, 750),
+        ("T", "AGATn", "[AGAT]12", 12.0, 250),  # exactly 0.25 of the 1000-read depth
+    ]
+    sample = sample_with(molecules, 1000)
+    called = {(a.snp, a.ce) for a in call_alleles(sample, "TEST", model(), 0.25)}
+    assert ("T", 12.0) in called
+
+
 def test_floor_sets_how_deep_the_minor_is_reached():
     molecules = [
         ("A", "AGATn", "[AGAT]15", 15.0, 900),

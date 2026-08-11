@@ -3,6 +3,7 @@ import pytest
 from mastrmix.deconvolution.deconvolve import (
     _pinned,
     _reason,
+    _zygosity,
     assignments,
     called_identities,
     candidate_alleles,
@@ -15,8 +16,9 @@ from tests.conftest import default_config
 
 
 def build(atoms):
-    # atoms: {locus: [(snp, structure, ce, reads), ...]}. alleles are kept >= 2 apart in the
-    # tests so the stutter peel leaves them alone and each row is its own atom.
+    # atoms: {locus: [(snp, structure, ce, reads), ...]}. every row is meant to survive the
+    # stutter peel as its own atom: same-CE rows sit in different (snp, class) branches, and
+    # same-branch rows are >= 2 apart or too deep to pass for a neighbour's stutter.
     model = StutterModel({name: LocusStutter(0.08, 0.04, 0.0, 0.0, 9) for name in atoms})
     mol, depth = {}, {}
     for name, rows in atoms.items():
@@ -108,20 +110,20 @@ def test_possibilities_lists_a_minor_tie():
 
 def test_candidate_shares_sum_to_one():
     # the fit compares these against predicted shares adding to 1, so anything less is error
-    # before the fit even starts, and it'd be a different amount at every locus
+    # before the fit even starts. max_candidates=2 forces a discarded tail - with nothing cut
+    # the kept and full totals agree and dividing by either would pass.
     sample, model = build(
         {
             "AUT0": [
                 (".", "AGATn", "[AGAT]15", 15, 1000),
-                (".", "AGATn", "[AGAT]14", 14, 250),
+                (".", "AGATn", "[AGAT]12", 12, 250),
                 (".", "AGATn", "[AGAT]20", 20, 300),
             ]
         }
     )
-    shares = [
-        share for _identity, share in candidate_alleles(sample, model, default_config(), "AUT0")
-    ]
-    assert sum(shares) == pytest.approx(1.0)
+    cands = candidate_alleles(sample, model, default_config(max_candidates=2), "AUT0")
+    assert [identity[3] for identity, _share in cands] == [15.0, 20.0]  # only the top two survive
+    assert sum(share for _identity, share in cands) == pytest.approx(1.0)
 
 
 def test_y_locus_gives_no_allele_to_a_female_contributor():
@@ -144,14 +146,36 @@ def test_y_locus_gives_no_allele_to_a_female_contributor():
     assert "DYS391" not in no_men[0]
 
 
+def test_the_not_applicable_status_is_never_reached():
+    # pins current behaviour: the case surfaces as a possibilities reason under "unresolved",
+    # never as its own status; _ploidy_options carries the why
+    sample, model = build({"DYS391": [(".", "AGATn", "[AGAT]11", 11, 1000)]})
+    config = default_config()
+    major, _minor, major_method, minor_method = deconvolve(
+        sample, model, config, 0.75, n_males=1, n_females=1
+    )
+    assert major_method["DYS391"] == "unresolved"
+    assert minor_method["DYS391"] == "unresolved"
+    rows = possibilities(sample, model, config, 0.75, major, n_males=1, n_females=1)["DYS391"]
+    assert ("major", (), "no chromosome at this locus") in rows
+    assert ("minor", (), "no chromosome at this locus") in rows
+    assert ("major", (11.0,), "haploid") in rows  # the tied real alternative
+
+
 def test_reason_labels():
-    # every branch of _reason, so the reason column in possibilities.tsv stays meaningful
+    # every branch of _reason and _zygosity, so the reason column in possibilities.tsv stays
+    # meaningful for minor and major rows alike
     assert _reason((13.0, 13.0), [15.0, 15.0]) == "homozygous minor"
     assert _reason((13.0, 15.0), [15.0, 17.0]) == "heterozygous, one allele under major"
     assert _reason((15.0, 17.0), [15.0, 17.0]) == "heterozygous, both alleles under major"
     assert _reason((11.0, 12.0), [15.0, 17.0]) == "heterozygous, distinct from major"
     assert _reason((13.0,), [13.0]) == "matches major Y"  # haploid Y, same allele as the major man
     assert _reason((11.0,), [13.0]) == "other Y allele"  # a different Y allele
+    assert _reason((), [13.0]) == "no chromosome at this locus"  # a woman's side at a mixed Y locus
+    assert _zygosity(()) == "no chromosome at this locus"
+    assert _zygosity((13.0,)) == "haploid"
+    assert _zygosity((13.0, 13.0)) == "homozygous"
+    assert _zygosity((13.0, 15.0)) == "heterozygous"
 
 
 def test_an_identity_the_fit_did_not_pin_is_blanked_not_guessed():

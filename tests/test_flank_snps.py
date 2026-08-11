@@ -36,11 +36,12 @@ def panel(tmp_path, rows):
 
 
 def make_bam(tmp_path, reads, index=True, contig=CONTIG):
-    """reads are (name, flag, start, cigar, sequence, mapq). Coordinate order is the caller's job."""
+    """reads are (name, flag, start, cigar, sequence, mapq), with per-base qualities as an
+    optional seventh field (Q40 throughout otherwise). Coordinate order is the caller's job."""
     path = tmp_path / "genome.bam"
     header = {"HD": {"VN": "1.6", "SO": "coordinate"}, "SQ": [{"SN": contig, "LN": LENGTH}]}
     with pysam.AlignmentFile(str(path), "wb", header=header) as out:
-        for name, flag, start, cigar, sequence, mapq in reads:
+        for name, flag, start, cigar, sequence, mapq, *quals in reads:
             record = pysam.AlignedSegment()
             record.query_name = name
             record.query_sequence = sequence
@@ -49,7 +50,7 @@ def make_bam(tmp_path, reads, index=True, contig=CONTIG):
             record.reference_start = start
             record.mapping_quality = mapq
             record.cigartuples = cigar
-            record.query_qualities = pysam.qualitystring_to_array("I" * len(sequence))
+            record.query_qualities = quals[0] if quals else [40] * len(sequence)
             out.write(record)
     if index:
         pysam.index(str(path))
@@ -106,7 +107,7 @@ def test_a_site_under_the_maf_floor_is_dropped(tmp_path):
 
 
 def test_a_position_listed_twice_is_only_taken_once(tmp_path):
-    # the panel carries a row per locus-SNP pair, so one position can appear under two loci
+    # the y panel lists the DYS389I/II overlap under both loci, so a position can repeat
     spans = load_str_spans(bed(tmp_path))
     rows = [("AUT0", 100, 0.3), ("AUT0", 100, 0.3)]
     assert len(load_flank_snps(panel(tmp_path, rows), spans, config())) == 1
@@ -156,9 +157,21 @@ def test_a_read_below_the_mapping_quality_floor_is_skipped(tmp_path):
 
 
 def test_the_floor_is_off_by_default(tmp_path):
+    # no override here - the claim is about the shipped default
     bam = make_bam(tmp_path, [spanning("r1", "T", mapq=60), spanning("r2", "A", mapq=5)])
-    rows = flank_snps(bam, panel(tmp_path, [("AUT0", 150, 0.3)]), bed(tmp_path), config(min_mapq=0))
+    rows = flank_snps(bam, panel(tmp_path, [("AUT0", 150, 0.3)]), bed(tmp_path), config())
     assert bases_at(rows) == ["A", "T"]
+
+
+def test_a_base_below_the_quality_floor_leaves_no_row_at_that_site(tmp_path):
+    # pysam filters the base out of the column itself, so the read leaves no row here at all -
+    # not a "." like a miscall or a "-" like a deletion, but the same as never covering the site
+    low = ("r2", 0, 100, [(0, 60)], "A" * 60, 60, [40] * 49 + [5] + [40] * 10)
+    bam = make_bam(tmp_path, [spanning("r1", "T"), low])
+    rows = flank_snps(
+        bam, panel(tmp_path, [("AUT0", 150, 0.3)]), bed(tmp_path), config(min_baseq=20)
+    )
+    assert bases_at(rows) == ["T"]
 
 
 def test_a_deleted_base_is_recorded_as_a_deletion_not_a_call(tmp_path):
@@ -195,8 +208,7 @@ def test_a_panel_locus_with_no_bed_row_is_skipped_not_guessed(tmp_path):
 
 
 def test_a_real_alt_at_a_multi_allelic_site_is_kept(tmp_path):
-    # the panel carries every alt at a position, comma joined. testing membership against the
-    # whole string marked genuine alt bases as miscalls and cost a correct call at C1_P3 VWA.
+    # only this synthetic panel exercises the comma split
     path = tmp_path / "panel.tsv"
     path.write_text(
         "locus\tchr_hg38\tpos_hg38\tMAF_global\trsid\tref\talt\n"

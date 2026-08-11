@@ -1,22 +1,25 @@
 """The config is the only source of every threshold, so a bad one has to be caught at load."""
 
+from dataclasses import fields
+
 import pytest
 
-from mastrmix.config import Config
+from mastrmix.config import LIMITS, Config
+from tests.conftest import ROOT
 
-SHIPPED = "config/default.toml"
+SHIPPED = ROOT / "config/default.toml"
 
 
 def test_the_shipped_config_loads():
-    # nothing else in the suite reads it, so a typo in the file that ships would only show up
-    # on a real run
+    # a typo in the file that ships should fail this one test by name, not cascade through
+    # every test that builds a config
     config = Config.from_toml(SHIPPED)
     assert config.threads >= 1
     assert 0 <= config.noise <= 1
 
 
 def test_an_unknown_key_is_refused(tmp_path):
-    # a renamed knob would otherwise sit in the file doing nothing while the default applied
+    # a typo'd or leftover knob would otherwise surface only as a missing key, never named itself
     path = tmp_path / "c.toml"
     path.write_text(open(SHIPPED).read() + "\nnoize = 0.2\n")
     with pytest.raises(ValueError, match="unknown keys"):
@@ -33,7 +36,6 @@ def test_a_missing_key_is_refused(tmp_path):
 
 
 def test_a_value_out_of_range_is_refused(tmp_path):
-    # noise = 5.0 calls no alleles at all, and used to be accepted silently
     path = tmp_path / "c.toml"
     path.write_text(open(SHIPPED).read().replace("noise = 0.10", "noise = 5.0"))
     with pytest.raises(ValueError, match="noise must be between"):
@@ -41,7 +43,6 @@ def test_a_value_out_of_range_is_refused(tmp_path):
 
 
 def test_a_float_where_a_whole_number_belongs_is_refused(tmp_path):
-    # threads = 16.0 passed validation and then failed inside minimap2's argv
     path = tmp_path / "c.toml"
     path.write_text(open(SHIPPED).read().replace("threads = 16", "threads = 16.0"))
     with pytest.raises(ValueError, match="threads must be a whole number"):
@@ -55,3 +56,8 @@ def test_an_unknown_ratio_source_is_refused(tmp_path):
     )
     with pytest.raises(ValueError, match="ratio_priority must be one of"):
         Config.from_toml(path)
+
+
+def test_every_numeric_knob_has_a_range():
+    # a knob added to the dataclass but forgotten in LIMITS would never be range-checked
+    assert set(LIMITS) == {f.name for f in fields(Config)} - {"ratio_priority"}

@@ -1,9 +1,18 @@
 """What a profile is allowed to claim, and what gets written down when a locus doesn't make it
 into one."""
 
+import json
+
 from mastrmix.io import Sample
 from mastrmix.run import (
+    DEFAULT_BED,
+    DEFAULT_LOCI,
+    DEFAULT_PANEL,
     EXIT_BAD_INPUT,
+    EXIT_NO_DATA,
+    EXIT_OK,
+    EXIT_SINGLE_SOURCE,
+    EXIT_UNSUPPORTED,
     check_inputs,
     drop_uncalibrated,
     main,
@@ -15,8 +24,9 @@ from mastrmix.run import (
     write_profile,
     write_tsv,
 )
+from mastrmix.sample_analysis.qc import SampleQC
 from mastrmix.sample_analysis.stutter import LocusStutter, StutterModel
-from tests.conftest import default_config
+from tests.conftest import ROOT, default_config
 
 
 def main_with(argv):
@@ -80,7 +90,10 @@ def test_uncalibrated_loci_are_dropped_and_recorded():
     model = StutterModel({"AUT0": LocusStutter(0.08, 0.04, 0.0, 0.0, 9)})
     sample = Sample(
         "test",
-        molecules={"AUT0": [(".", "S", 15.0, 100)], "D3S1358": [(".", "S", 16.0, 100)]},
+        molecules={
+            "AUT0": [(".", "S", "[AGAT]15", 15.0, 100)],
+            "D3S1358": [(".", "S", "[AGAT]16", 16.0, 100)],
+        },
         depth={"AUT0": 100, "D3S1358": 100},
         informative={"D3S1358"},
     )
@@ -95,7 +108,9 @@ def test_uncalibrated_loci_are_dropped_and_recorded():
 
 def test_allow_uncalibrated_keeps_the_locus_but_still_records_it():
     model = StutterModel({})
-    sample = Sample("test", molecules={"D3S1358": [(".", "S", 16.0, 100)]}, depth={"D3S1358": 100})
+    sample = Sample(
+        "test", molecules={"D3S1358": [(".", "S", "[AGAT]16", 16.0, 100)]}, depth={"D3S1358": 100}
+    )
     status = []
     drop_uncalibrated(sample, model, status, allow=True)
     assert "D3S1358" in sample.molecules
@@ -103,18 +118,31 @@ def test_allow_uncalibrated_keeps_the_locus_but_still_records_it():
 
 
 def test_locus_status_covers_every_outcome(tmp_path):
+    # one row per status main() can emit; the refusal rows carry "-" in the locus column
     path = tmp_path / "locus_status.tsv"
     write_locus_status(
         path,
         [
             ("AUT1", "called", "major resolved, minor unresolved"),
+            ("VWA", "ambiguous_reads_dropped", "3 reads, flank haplotype not pinned"),
             ("AUT0", "amplification_dropout", "share 0.00001 vs expected 0.02000"),
+            ("-", "more_than_2_profiles", "3 contributors detected"),
             ("D3S1358", "uncalibrated", "no row in the stutter table, cannot peel"),
+            ("D18S51", "uncalibrated_kept", "no stutter row; called anyway (--allow-uncalibrated)"),
+            ("-", "less_than_2_profiles", "1 contributors detected"),
         ],
     )
     lines = read(path)
     assert lines[0] == "locus\tstatus\tdetail"
-    assert [line.split("\t")[0] for line in lines[1:]] == ["AUT0", "AUT1", "D3S1358"]
+    assert [line.split("\t")[0] for line in lines[1:]] == [
+        "-",
+        "-",
+        "AUT0",
+        "AUT1",
+        "D18S51",
+        "D3S1358",
+        "VWA",
+    ]
 
 
 def test_assignments_record_the_molecule_behind_each_called_allele(tmp_path):
@@ -236,3 +264,113 @@ def test_a_bam_with_no_index_is_reported_before_the_run_starts(tmp_path):
         "config/locus_amplification.tsv",
     )
     assert any("samtools index" in p for p in problems)
+
+
+# phi 0.75, one locus: major het 15/17, minor het 12/14 - the split test_deconvolve resolves,
+# so the fit's answer through main() is known
+TWO_PERSON_MOLECULES = [
+    ("AUT0", ".", "AGATn", "[AGAT]15", 15.0, 375.0),
+    ("AUT0", ".", "AGATn", "[AGAT]17", 17.0, 375.0),
+    ("AUT0", ".", "AGATn", "[AGAT]12", 12.0, 125.0),
+    ("AUT0", ".", "AGATn", "[AGAT]14", 14.0, 125.0),
+]
+
+
+def pipeline_layout(tmp_path):
+    """Argv for a main() run whose inputs all exist, so check_inputs lets it through.
+
+    Only run_pipeline and qc_from_bam touch an aligner or a real bam, so a test stubs those two
+    names and everything else in main() - the writers, the peel, the fit - runs for real.
+    """
+    mixture = tmp_path / "mix" / "M1"
+    (mixture / "iso").mkdir(parents=True)
+    (mixture / "genome.bam").write_bytes(b"")
+    (mixture / "genome.bam.bai").write_bytes(b"")
+    assets = tmp_path / "assets"
+    for name in (DEFAULT_PANEL, DEFAULT_BED):
+        (assets / name).parent.mkdir(parents=True, exist_ok=True)
+        (assets / name).write_text("")
+    (assets / DEFAULT_LOCI).mkdir(parents=True)
+    stutter = tmp_path / "stutter.tsv"
+    stutter.write_text(
+        "locus\tsr_minus\tsr_plus\tsd_minus\tsd_plus\tn_obs\nAUT0\t0.08\t0.04\t0.0\t0.0\t9\n"
+    )
+    amplification = tmp_path / "amp.tsv"
+    amplification.write_text("locus\texpected_share\n")
+    argv = [
+        "M1",
+        "--mixtures",
+        str(tmp_path / "mix"),
+        "--assets",
+        str(assets),
+        "--out",
+        str(tmp_path / "out"),
+        "--config",
+        str(ROOT / "config" / "default.toml"),
+        "--stutter",
+        str(stutter),
+        "--amplification",
+        str(amplification),
+    ]
+    return argv, tmp_path / "out" / "M1"
+
+
+def stub_pipeline(monkeypatch, qc_result):
+    # main() reaches both through its module globals, so setattr there is enough
+    monkeypatch.setattr(
+        "mastrmix.run.run_pipeline", lambda *a, **k: (list(TWO_PERSON_MOLECULES), [], [], [])
+    )
+    monkeypatch.setattr("mastrmix.run.qc_from_bam", lambda *a, **k: qc_result)
+
+
+def test_a_single_source_run_is_refused_with_every_documented_file(tmp_path, monkeypatch):
+    argv, out = pipeline_layout(tmp_path)
+    stub_pipeline(
+        monkeypatch, SampleQC(1, 1, 0, None, (0.0, 0.0), "single-source", None, None, None)
+    )
+    code = main_with(argv)
+    assert code == EXIT_SINGLE_SOURCE
+    assert read(out / "major_profile.tsv") == ["locus\tallele1\tallele2\tmethod"]
+    assert read(out / "minor_profile.tsv") == ["locus\tallele1\tallele2\tmethod"]
+    assert read(out / "possibilities.tsv") == [
+        "locus\tcontributor\tallele1\tallele2\treason\tmethod"
+    ]
+    assert "-\tless_than_2_profiles\t1 contributors detected" in read(out / "locus_status.tsv")
+    manifest = json.loads((out / "run_manifest.json").read_text())
+    assert manifest["qc"]["phi"] is None
+    assert manifest["qc"]["n_contributors"] == 1
+
+
+def test_three_contributors_are_refused_as_unsupported(tmp_path, monkeypatch):
+    argv, out = pipeline_layout(tmp_path)
+    stub_pipeline(monkeypatch, SampleQC(3, 2, 1, None, (0.0, 0.0), "unsupported", None, None, None))
+    code = main_with(argv)
+    assert code == EXIT_UNSUPPORTED
+    assert "-\tmore_than_2_profiles\t3 contributors detected" in read(out / "locus_status.tsv")
+
+
+def test_a_pipeline_failure_exits_no_data_with_no_profiles(tmp_path, monkeypatch, capsys):
+    argv, out = pipeline_layout(tmp_path)
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("no per-locus reads found")
+
+    monkeypatch.setattr("mastrmix.run.run_pipeline", broken)
+    code = main_with(argv)
+    assert code == EXIT_NO_DATA
+    assert "pipeline failed" in capsys.readouterr().err
+    assert not (out / "molecules.tsv").exists()
+    assert not (out / "major_profile.tsv").exists()
+
+
+def test_a_two_person_run_exits_ok_and_calls_the_locus(tmp_path, monkeypatch):
+    argv, out = pipeline_layout(tmp_path)
+    stub_pipeline(monkeypatch, SampleQC(2, 2, 0, 0.75, (0.7, 0.8), "Y", 0.75, None, 0.74))
+    code = main_with(argv)
+    assert code == EXIT_OK
+    assert read(out / "major_profile.tsv")[1].startswith("AUT0\t15\t17\tresolved")
+    assert read(out / "minor_profile.tsv")[1].startswith("AUT0\t12\t14\tresolved")
+    assert (out / "assignments.tsv").exists()
+    assert any(line.startswith("AUT0\tcalled") for line in read(out / "locus_status.tsv"))
+    manifest = json.loads((out / "run_manifest.json").read_text())
+    assert manifest["counts"]["loci_fitted"] == 1

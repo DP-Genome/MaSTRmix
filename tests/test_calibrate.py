@@ -1,8 +1,18 @@
-"""Calibrating on a subset of the reference samples, so the rest can be held out."""
+"""Measuring stutter and amplification against the known profiles, matching barcodes, and
+calibrating on a subset of the reference samples so the rest can be held out."""
 
 import pytest
 
-from mastrmix.sample_analysis.calibrate import _calibrate_amplification, _load_profiles
+from mastrmix.sample_analysis.calibrate import (
+    _calibrate_amplification,
+    _interquartile_mean,
+    _load_profiles,
+    _match_barcodes,
+    _rate,
+    calibrate,
+    observations,
+)
+from mastrmix.sample_analysis.qc import AmplificationBaseline
 
 
 def truth_dir(tmp_path, *names):
@@ -32,6 +42,59 @@ def test_asking_for_a_sample_that_is_not_there_says_so(tmp_path):
         _load_profiles(truth_dir(tmp_path, "A"), ["A", "NOPE"])
 
 
+def test_a_het_pair_two_apart_measures_one_direction_each():
+    # the bin between the two alleles is the upper's n-1 and the lower's n+1 at once, so each
+    # allele gives up the direction pointing at the other and keeps the clean one
+    histograms = {("bc", "VWA"): {13.0: 10.0, 14.0: 100.0, 15.0: 30.0, 16.0: 200.0, 17.0: 8.0}}
+    profiles = {"P": {"VWA": [14.0, 16.0]}}
+    seen = observations(histograms, profiles, {"bc": "P"})
+    minus, plus = seen["VWA"]
+    assert minus == [pytest.approx(0.1)]  # the 13 bin against the lower parent
+    assert plus == [pytest.approx(0.04)]  # the 17 bin against the upper parent
+
+
+def test_a_het_pair_one_repeat_apart_measures_nothing():
+    # each allele sits in the other's stutter, so neither can be read against
+    histograms = {("bc", "VWA"): {14.0: 100.0, 15.0: 120.0}}
+    profiles = {"P": {"VWA": [14.0, 15.0]}}
+    assert observations(histograms, profiles, {"bc": "P"}) == {}
+
+
+def test_a_homozygote_and_a_y_locus_measure_both_directions():
+    # one clean parent apiece, with nothing standing in either stutter bin
+    histograms = {
+        ("bc", "TPOX"): {7.0: 9.0, 8.0: 100.0, 9.0: 4.0},
+        ("bc", "DYS391"): {10.0: 5.0, 11.0: 50.0, 12.0: 2.0},
+    }
+    profiles = {"P": {"TPOX": [8.0, 8.0], "DYS391": [11.0, 11.0]}}
+    seen = observations(histograms, profiles, {"bc": "P"})
+    assert seen["TPOX"] == ([pytest.approx(0.09)], [pytest.approx(0.04)])
+    assert seen["DYS391"] == ([pytest.approx(0.1)], [pytest.approx(0.04)])
+
+
+def test_all_zero_observations_borrow_the_pooled_floor():
+    assert _rate([0.0, 0.0, 0.0], 0.06) == 0.06
+    assert _rate([], 0.06) == 0.06
+    assert _rate([0.1, 0.2], 0.06) == pytest.approx(0.15)
+
+
+def test_matching_drops_the_barcode_of_a_held_out_person():
+    # the strict agreement bar is what stops bcB landing on A once B's profile is gone
+    histograms = {
+        ("bcA", "VWA"): {16.0: 100.0, 18.0: 90.0},
+        ("bcA", "TH01"): {7.0: 100.0, 9.0: 80.0},
+        ("bcB", "VWA"): {14.0: 100.0, 15.0: 90.0},
+        ("bcB", "TH01"): {6.0: 100.0, 8.0: 70.0},
+    }
+    profile_a = {"VWA": [16.0, 18.0], "TH01": [7.0, 9.0]}
+    profile_b = {"VWA": [14.0, 15.0], "TH01": [6.0, 8.0]}
+    assert _match_barcodes(histograms, {"A": profile_a, "B": profile_b}) == {
+        "bcA": "A",
+        "bcB": "B",
+    }
+    assert _match_barcodes(histograms, {"A": profile_a}) == {"bcA": "A"}
+
+
 def test_amplification_follows_the_same_hold_out_as_the_stutter(tmp_path):
     # holding a person out of the stutter while still reading their libraries here would leave
     # the calibration partly measured on the very people being scored
@@ -45,3 +108,43 @@ def test_amplification_follows_the_same_hold_out_as_the_stutter(tmp_path):
     just_one = _calibrate_amplification(histograms, {"bc1"})
     assert everyone.shares["VWA"] == pytest.approx(0.725)
     assert just_one.shares["VWA"] == pytest.approx(0.5)
+
+
+def test_interquartile_mean_drops_the_tails():
+    # the plain mean is pulled to 0.144 by the 0.02 and 0.40 tails; the IQR mean keeps the middle
+    values = [0.40, 0.10, 0.10, 0.10, 0.02]
+    assert _interquartile_mean(values) == pytest.approx(0.10)
+    # too few points to form quartiles -> fall back to the plain mean
+    assert _interquartile_mean([0.2, 0.4]) == pytest.approx(0.3)
+
+
+SINGLE_SOURCE = (
+    "Barcode\tLocus\tCE_Number\tMotif\tRawCounts\tNormalizedCounts\n"
+    + "\n".join(
+        f"{bc}\t{locus}\t12\t[ATCT]12\t{reads}\t1.0"
+        for bc, aaa in [("b1", 20), ("b2", 100), ("b3", 100), ("b4", 100), ("b5", 400)]
+        for locus, reads in [("AAA", aaa), ("BBB", 1000 - aaa)]
+    )
+    + "\n"
+)
+
+
+def test_calibrate_builds_both_tables_with_the_iqr_mean(tmp_path):
+    source = tmp_path / "single_source.tsv"
+    source.write_text(SINGLE_SOURCE)
+    # stutter is measured against known alleles, so calibration needs a profile to look them up in
+    truth = tmp_path / "truth"
+    truth.mkdir()
+    (truth / "SYNTH.tsv").write_text("AAA\t12\t12\nBBB\t12\t12\n")
+    stutter_out = tmp_path / "stutter.tsv"
+    amp_out = tmp_path / "amp.tsv"
+
+    n_stutter, n_amp, barcodes = calibrate(source, stutter_out, amp_out, truth)
+
+    assert (n_stutter, n_amp) == (2, 2)
+    assert set(barcodes.values()) == {"SYNTH"}
+    assert stutter_out.exists() and amp_out.exists()
+    baseline = AmplificationBaseline.from_tsv(amp_out)
+    # AAA shares across barcodes are [0.02, 0.10, 0.10, 0.10, 0.40]; the IQR mean is 0.10
+    assert baseline.shares["AAA"] == pytest.approx(0.10)
+    assert baseline.shares["BBB"] == pytest.approx(0.90)

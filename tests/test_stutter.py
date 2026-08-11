@@ -119,14 +119,27 @@ def test_stutter_folds_along_the_block_lattice():
 
 
 def test_a_real_allele_one_repeat_down_is_not_eaten_as_stutter():
-    # a minor allele sitting at CE17 on a DIFFERENT block pattern is in its own branch, so the
-    # CE18 major's stutter can't reach it however big the major is
+    # a minor at CE17 on a different block pattern survives however big the major is. the lattice
+    # key protects it on its own: a stutter step changes one block count and never the pattern,
+    # so no product of the CE18 major lands on this vector
     molecules = [
         ("A", "AGATn_AGACn_AGATn", "[AGAT]11_[AGAC]6_[AGAT]1", 18.0, 1000),
         ("A", "AGATn_AGACn", "[AGAT]10_[AGAC]7", 17.0, 90),
     ]
     alleles = model().resolve(molecules, "TEST")
     assert alleles[("A", "AGATn_AGACn", "[AGAT]10_[AGAC]7", 17.0)] == 90
+
+
+def test_unparsed_peaks_in_different_structure_classes_stay_apart():
+    # two bare-CE peaks one repeat apart peel on length alone, so here the structure-class half
+    # of the branch key is the only thing keeping the smaller out of the taller's stutter band
+    molecules = [
+        ("A", "AGATn", "?", 15.0, 1000),
+        ("A", "AGACn", "?", 14.0, 90),
+    ]
+    alleles = model().resolve(molecules, "TEST")
+    assert alleles[("A", "AGATn", "?", 15.0)] == 1000
+    assert alleles[("A", "AGACn", "?", 14.0)] == 90
 
 
 def test_a_lone_stutter_product_absorbs_the_whole_ratio():
@@ -144,6 +157,26 @@ def test_a_lone_stutter_product_absorbs_the_whole_ratio():
     # all 100 reads fold up: 0.10 of 1000 is exactly what the one observed product is expected
     # to hold, so nothing is left standing as a second allele
     assert len(peeled) == 1
+
+
+def test_the_ledger_records_residue_moves_but_not_the_co_allele_reclaim():
+    # pins current behaviour; resolve()'s docstring carries the reason the reclaim is off the books
+    ledger = []
+    stutter_only = [
+        ("A", "AGATn", "[AGAT]15", 15.0, 1000),
+        ("A", "AGATn", "[AGAT]14", 14.0, 100),  # pure stutter, handed back in pass 2b
+    ]
+    model().resolve(stutter_only, "TEST", ledger=ledger)
+    assert ledger == [(("A", "AGATn"), ("[AGAT]14", 14.0), ("[AGAT]15", 15.0), pytest.approx(100))]
+    ledger = []
+    heterozygote = [
+        ("A", "AGATn", "[AGAT]15", 15.0, 1000),
+        ("A", "AGATn", "[AGAT]14", 14.0, 600),  # a real co-allele, rebalanced in pass 2a
+    ]
+    alleles = model().resolve(heterozygote, "TEST", ledger=ledger)
+    assert alleles[("A", "AGATn", "[AGAT]15", 15.0)] == pytest.approx(1070)
+    assert alleles[("A", "AGATn", "[AGAT]14", 14.0)] == pytest.approx(530)
+    assert ledger == []
 
 
 def test_a_table_round_trips_through_the_tsv(tmp_path):

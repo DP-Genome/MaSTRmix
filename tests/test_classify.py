@@ -3,9 +3,13 @@
 The SAM reading is tested by handing _classify_locus the lines directly. None of what it decides
 (which records to skip, where the CE comes from, what an unmapped read becomes) needs an aligner
 to decide it, and running one in a test would only make the test slow and machine-dependent.
+
+_remap does need subprocesses, but still no aligner: its decisions are about exit codes, pipes
+and truncation, so stub shell scripts on PATH stand in for samtools and minimap2.
 """
 
 import io
+import os
 import shutil
 
 import pytest
@@ -14,6 +18,7 @@ from mastrmix import loci
 from mastrmix.read_prep.classify import (
     _classify_locus,
     _feed_unique,
+    _remap,
     _stderr_text,
     classify,
     load_structure_types,
@@ -73,11 +78,19 @@ def test_a_missing_aligner_is_reported_before_anything_else(tmp_path, monkeypatc
         classify(str(tmp_path), str(tmp_path), "C1_P3", Config())
 
 
-def test_an_excluded_locus_is_written_down_rather_than_just_missing(tmp_path, aligner_on_path):
+def test_an_excluded_locus_is_written_down_rather_than_just_missing(
+    tmp_path, aligner_on_path, monkeypatch
+):
+    # one locus has to classify, or the no-reads raise swallows status before it is returned
     excluded = sorted(loci.EXCLUDE)[0]
-    iso = iso_with(tmp_path, excluded)
-    with pytest.raises(RuntimeError, match="produced no reads"):
-        classify(iso, str(tmp_path), "C1_P3", Config())
+    iso = iso_with(tmp_path, excluded, "VWA")
+    (tmp_path / "VWA.fa").write_text("")
+    monkeypatch.setattr(
+        "mastrmix.read_prep.classify._classify_locus",
+        lambda locus, *rest, **kw: iter([(locus, "r1", "contig", "16", "Terminal_TAGA")]),
+    )
+    _, status = classify(iso, str(tmp_path), "C1_P3", Config())
+    assert (excluded, "excluded", "on the exclude list") in status
 
 
 def test_a_locus_with_no_reference_is_skipped_with_a_reason(tmp_path, aligner_on_path, capsys):
@@ -103,6 +116,7 @@ def test_a_truncated_final_record_is_flagged_not_fed_onwards():
     _feed_unique(io.StringIO("@r1\nACGT\n+\n!!!!\n@r2\nACGT\n"), sink, stats)
     assert stats["unique"] == 1
     assert stats["truncated"] == 1
+    assert [text.splitlines()[0] for text in sink.written] == ["@r1"]
 
 
 STRUCTURES = {
@@ -185,7 +199,7 @@ def test_stderr_text_survives_a_missing_handle_and_bytes():
 
 
 class ExplodingSink:
-    """A sink that fails on the second write, the way a dead aligner's stdin does."""
+    """A sink that fails on the second write, the way a full disk (or any non-pipe OSError) does."""
 
     def __init__(self):
         self.writes = 0
@@ -207,7 +221,90 @@ def test_a_feeder_failure_is_recorded_rather_than_lost_on_the_thread():
     assert "no space left" in stats["error"]
 
 
+class BrokenPipeSink(FakeSink):
+    """A sink whose reader is gone, the way a dead aligner's stdin is."""
+
+    def write(self, text):
+        raise BrokenPipeError
+
+
+def test_a_dead_aligner_pipe_is_not_recorded_as_a_feeder_error():
+    # recording it as well would have _remap blame the feeder for the aligner's death
+    sink, stats = BrokenPipeSink(), {"unique": 0, "duplicate": 0, "truncated": 0}
+    _feed_unique(fastq("r1", "r2"), sink, stats)
+    assert "error" not in stats
+
+
 def test_a_clean_feed_records_no_error():
     sink, stats = FakeSink(), {"unique": 0, "duplicate": 0, "truncated": 0}
     _feed_unique(fastq("r1", "r2"), sink, stats)
     assert not stats.get("error")
+
+
+@pytest.fixture
+def stub_tools(tmp_path, monkeypatch):
+    """A fake samtools or minimap2 first on PATH, so _remap spawns it instead of the real one."""
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    monkeypatch.setenv("PATH", f"{bindir}:{os.environ['PATH']}")
+
+    def stub(name, script):
+        path = bindir / name
+        path.write_text(f"#!/bin/sh\n{script}\n")
+        path.chmod(0o755)
+
+    return stub
+
+
+def fresh_stats():
+    return {"unique": 0, "duplicate": 0, "truncated": 0}
+
+
+def test_remap_pipes_deduped_reads_through_the_aligner(tmp_path, stub_tools):
+    # cat as the aligner: what comes back is exactly what the feeder let through
+    reads = tmp_path / "reads.fastq"
+    reads.write_text(fastq("r1", "r1", "r2").getvalue())
+    stub_tools("samtools", f"cat {reads}")
+    stub_tools("minimap2", "cat")
+    stats = fresh_stats()
+    got = list(_remap("any.bam", "any.fa", 1, stats))
+    assert "".join(got) == fastq("r1", "r2").getvalue()
+    assert stats == {"unique": 2, "duplicate": 1, "truncated": 0}
+
+
+def test_a_minimap2_that_dies_mid_stream_reports_its_exit_and_stderr(tmp_path, stub_tools):
+    reads = tmp_path / "reads.fastq"
+    reads.write_text(fastq("r1", "r2").getvalue())
+    stub_tools("samtools", f"cat {reads}")
+    stub_tools("minimap2", "head -n 1\necho 'boom' >&2\nexit 3")
+    remap = _remap("any.bam", "any.fa", 1, fresh_stats())
+    # the stream comes first; the death is only known, and raised, once it ends
+    assert next(remap) == "@r1\n"
+    with pytest.raises(RuntimeError, match=r"minimap2 failed on any\.fa \(exit 3\): boom"):
+        list(remap)
+
+
+def test_a_samtools_failure_is_reported_even_after_a_clean_alignment(tmp_path, stub_tools):
+    # a clean minimap2 exit must not mask the upstream failure
+    reads = tmp_path / "reads.fastq"
+    reads.write_text(fastq("r1").getvalue())
+    stub_tools("samtools", f"cat {reads}\necho 'bam is corrupt' >&2\nexit 2")
+    stub_tools("minimap2", "cat")
+    with pytest.raises(RuntimeError, match=r"samtools fastq failed on any\.bam \(exit 2\): bam"):
+        list(_remap("any.bam", "any.fa", 1, fresh_stats()))
+
+
+def test_a_fastq_stream_ending_mid_record_fails_the_locus(tmp_path, stub_tools):
+    reads = tmp_path / "reads.fastq"
+    reads.write_text(fastq("r1").getvalue() + "@r2\nACGT\n")
+    stub_tools("samtools", f"cat {reads}")
+    stub_tools("minimap2", "cat")
+    with pytest.raises(RuntimeError, match="ended mid-record"):
+        list(_remap("any.bam", "any.fa", 1, fresh_stats()))
+
+
+def test_a_binary_missing_at_spawn_time_becomes_a_plain_runtime_error(tmp_path, monkeypatch):
+    # classify's which check normally runs first; _remap on its own still has to explain itself
+    monkeypatch.setenv("PATH", str(tmp_path))
+    with pytest.raises(RuntimeError, match="could not start the aligner"):
+        list(_remap("any.bam", "any.fa", 1, fresh_stats()))

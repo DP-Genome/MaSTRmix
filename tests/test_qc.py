@@ -1,7 +1,6 @@
 import pytest
 
 from mastrmix.io import Sample
-from mastrmix.sample_analysis.calibrate import _interquartile_mean, calibrate
 from mastrmix.sample_analysis.qc import AmplificationBaseline, qc
 from mastrmix.sample_analysis.stutter import LocusStutter, StutterModel
 from tests.conftest import default_config
@@ -126,9 +125,85 @@ def test_informative_priority_uses_the_flank_snp_ratio():
     assert r.phi == pytest.approx(0.7, abs=0.02)
 
 
+def test_a_female_in_the_mix_reads_phi_off_the_depth_fit():
+    # one shared Y allele is one male, so the Y ratio never runs and the depth fit carries the
+    # answer alone. het/het loci at 70/30 put the best grid point at 0.7, and with only two loci
+    # there is nothing to resample, so the interval repeats the point
+    loci = {}
+    loci.update(repeat("DYS", 3, [(12, 1000)]))
+    loci.update(repeat("AUT", 2, [(10, 350), (13, 350), (16, 150), (19, 150)]))
+    r = run(loci)
+    assert (r.n_contributors, r.n_males, r.n_females) == (2, 1, 1)
+    assert r.ratio_source == "autosomal"
+    assert r.phi == pytest.approx(0.7, abs=0.01)
+    assert r.ci == (r.phi, r.phi)
+
+
+def test_too_few_y_loci_fall_back_to_the_depth_fit():
+    # four two-peak Y loci sit under min_y_loci, so the Y estimate (0.6 here) is discarded and
+    # the skewed autosomal fit (0.7) is what comes out
+    loci = {}
+    loci.update(repeat("DYS", 4, [(10, 600), (13, 400)]))
+    loci.update(repeat("AUT", 2, [(10, 350), (13, 350), (16, 150), (19, 150)]))
+    r = run(loci)
+    assert (r.n_males, r.n_females) == (2, 0)
+    assert r.ratio_source == "autosomal"
+    assert r.phi == pytest.approx(0.7, abs=0.01)
+
+
+def test_ratio_floor_does_not_reach_the_depth_fit():
+    # pins current behaviour: the depth fit gates its peaks on config.noise, so a ratio_floor
+    # raised above the minors' share leaves the autosomal estimate where it was
+    loci = {}
+    loci.update(repeat("DYS", 3, [(12, 1000)]))
+    loci.update(repeat("AUT", 2, [(10, 350), (13, 350), (16, 150), (19, 150)]))
+    sample, model = build(loci)
+    r = qc(sample, model, default_config(ratio_floor=0.30))
+    assert r.ratio_source == "autosomal"
+    assert r.phi == pytest.approx(0.7, abs=0.01)
+
+
+def test_identical_y_shares_give_a_point_interval():
+    # six loci all at 750/250 do not vary, so the weighted variance is zero and the ci repeats
+    # phi exactly
+    r = run(repeat("DYS", 6, [(9, 750), (12, 250)]))
+    assert r.ratio_source == "Y"
+    assert r.ci == (r.phi, r.phi)
+
+
+def test_spread_y_shares_widen_the_interval():
+    # loci that disagree about the share have to show up as an interval around phi, not a point
+    loci = {
+        "DYS0": [(10, 720), (13, 280)],
+        "DYS1": [(10, 740), (13, 260)],
+        "DYS2": [(10, 740), (13, 260)],
+        "DYS3": [(10, 760), (13, 240)],
+        "DYS4": [(10, 760), (13, 240)],
+        "DYS5": [(10, 780), (13, 220)],
+    }
+    r = run(loci)
+    assert r.ratio_source == "Y"
+    assert r.ci[0] < r.phi < r.ci[1]
+
+
+def test_the_depth_interval_brackets_a_skewed_fit():
+    # three loci skewed 65/35, 70/30 and 75/25 pull the fit to 0.7, and resampling them has to
+    # bracket it inside the range the loci themselves span
+    loci = {}
+    loci.update(repeat("DYS", 3, [(12, 1000)]))
+    loci["AUT0"] = [(10, 325), (13, 325), (16, 175), (19, 175)]
+    loci["AUT1"] = [(10, 350), (13, 350), (16, 150), (19, 150)]
+    loci["AUT2"] = [(10, 375), (13, 375), (16, 125), (19, 125)]
+    r = run(loci)
+    assert r.ratio_source == "autosomal"
+    assert r.phi == pytest.approx(0.7, abs=0.01)
+    assert r.ci[0] <= r.phi <= r.ci[1]
+    assert 0.6 < r.ci[0] and r.ci[1] < 0.8
+
+
 def amp_sample(depths):
     # a sample carrying just the per-locus depths we care about for the dropout check
-    mol = {loc: [(".", "Simple", 12.0, d)] for loc, d in depths.items()}
+    mol = {loc: [(".", "Simple", "[ATCT]12", 12.0, d)] for loc, d in depths.items()}
     return Sample("test", mol, dict(depths), set())
 
 
@@ -153,43 +228,3 @@ def test_amplification_roundtrips_through_tsv(tmp_path):
     back = AmplificationBaseline.from_tsv(path)
     assert back.shares["VWA"] == pytest.approx(0.05)
     assert back.shares["D22S1045"] == pytest.approx(0.0014)
-
-
-def test_interquartile_mean_drops_the_tails():
-    # the plain mean is pulled to 0.144 by the 0.02 and 0.40 tails; the IQR mean keeps the middle
-    values = [0.40, 0.10, 0.10, 0.10, 0.02]
-    assert _interquartile_mean(values) == pytest.approx(0.10)
-    # too few points to form quartiles -> fall back to the plain mean
-    assert _interquartile_mean([0.2, 0.4]) == pytest.approx(0.3)
-
-
-SINGLE_SOURCE = (
-    "Barcode\tLocus\tCE_Number\tMotif\tRawCounts\tNormalizedCounts\n"
-    + "\n".join(
-        f"{bc}\t{locus}\t12\t[ATCT]12\t{reads}\t1.0"
-        for bc, aaa in [("b1", 20), ("b2", 100), ("b3", 100), ("b4", 100), ("b5", 400)]
-        for locus, reads in [("AAA", aaa), ("BBB", 1000 - aaa)]
-    )
-    + "\n"
-)
-
-
-def test_calibrate_builds_both_tables_with_the_iqr_mean(tmp_path):
-    source = tmp_path / "single_source.tsv"
-    source.write_text(SINGLE_SOURCE)
-    # stutter is measured against known alleles, so calibration needs a profile to look them up in
-    truth = tmp_path / "truth"
-    truth.mkdir()
-    (truth / "SYNTH.tsv").write_text("AAA\t12\t12\nBBB\t12\t12\n")
-    stutter_out = tmp_path / "stutter.tsv"
-    amp_out = tmp_path / "amp.tsv"
-
-    n_stutter, n_amp, barcodes = calibrate(source, stutter_out, amp_out, truth)
-
-    assert (n_stutter, n_amp) == (2, 2)
-    assert set(barcodes.values()) == {"SYNTH"}
-    assert stutter_out.exists() and amp_out.exists()
-    baseline = AmplificationBaseline.from_tsv(amp_out)
-    # AAA shares across barcodes are [0.02, 0.10, 0.10, 0.10, 0.40]; the IQR mean is 0.10
-    assert baseline.shares["AAA"] == pytest.approx(0.10)
-    assert baseline.shares["BBB"] == pytest.approx(0.90)

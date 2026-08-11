@@ -39,7 +39,7 @@ def test_the_shipped_data_pools_into_unit_length_groups(tmp_path):
         "assets/single_source/combined_summary_sup5.2.tsv", out, "assets/truth"
     )
     assert n_loci > 40
-    assert 2 <= n_groups <= 6  # tri, tetra, penta and hexa on this panel
+    assert n_groups == 4  # tri, tetra, penta and hexa on this panel
     rows = out.read_text().splitlines()
     assert rows[0].startswith("locus\t")
     assert len(rows) - 1 == n_loci
@@ -55,7 +55,7 @@ def test_every_locus_in_a_group_gets_the_same_number(tmp_path):
         f = line.split("\t")
         ratios[f[0]] = f[1]
     assert ratios["TH01"] == ratios["VWA"]  # both tetranucleotides, both take the group value
-    assert float(ratios["TH01"]) > 0.05  # and it is far from TH01's own 0.015
+    assert float(ratios["TH01"]) > 0.05  # and it is far from TH01's own 0.0118
 
 
 def test_a_missing_truth_dir_is_an_error(tmp_path):

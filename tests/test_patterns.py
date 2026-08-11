@@ -1,8 +1,9 @@
 """turning per-read SNP bases into an aligned pattern, one char per position."""
 
 from mastrmix.read_prep.patterns import ANNOTATION, PREFIX, patterns
+from tests.conftest import ROOT
 
-PANEL = "assets/panels/final_panel_hg38.tsv"
+PANEL = ROOT / "assets/panels/final_panel_hg38.tsv"
 
 
 def row(read_id, locus, ce, contig, snps, structure="Simple"):

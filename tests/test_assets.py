@@ -32,9 +32,7 @@ def test_every_contig_motif_parses():
     # the count check first: both of these read a glob, so a moved assets dir would give an empty
     # list and the assertion below would pass having checked nothing
     assert len(contigs()) > 500, "no contigs found; is assets/database/loci there?"
-    bad = [
-        c for c in contigs() if c != "*" and not motif.parse(ANNOTATION.sub("", PREFIX.sub("", c)))
-    ]
+    bad = [c for c in contigs() if not motif.parse(ANNOTATION.sub("", PREFIX.sub("", c)))]
     assert not bad, f"{len(bad)} contigs give no motif, e.g. {bad[:3]}"
 
 
@@ -62,16 +60,18 @@ def test_the_calibration_tables_cover_the_same_loci():
     assert amplification - stutter == {"PENTAD"}
 
 
-def test_the_shipped_stutter_table_is_what_the_calibrator_produces(tmp_path):
+def test_the_shipped_calibration_tables_are_what_the_calibrator_produces(tmp_path):
     # the shipped table was written by an older calibrator: it carried DYS385, which the current
     # code excludes, and was missing two loci the current code measures fine. anyone following the
     # README's rebuild step got a different table from the one the results were produced with.
     stutter_out = tmp_path / "stutter.tsv"
+    amplification_out = tmp_path / "amplification.tsv"
     calibrate(
         "assets/single_source/combined_summary_sup5.2.tsv",
         stutter_out,
-        tmp_path / "amplification.tsv",
+        amplification_out,
     )
-    rebuilt = {line.split("\t")[0] for line in stutter_out.read_text().splitlines()[1:]}
-    shipped = {line.split("\t")[0] for line in open("config/stutter_ratios.tsv").readlines()[1:]}
-    assert rebuilt == shipped, f"shipped has {shipped - rebuilt}, rebuild has {rebuilt - shipped}"
+    # whole files, not just locus names: the sr/sd values set the peel band, so a hand-edited
+    # ratio has to fail here too. the rebuild is deterministic, which makes byte equality safe
+    assert stutter_out.read_text() == open("config/stutter_ratios.tsv").read()
+    assert amplification_out.read_text() == open("config/locus_amplification.tsv").read()

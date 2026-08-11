@@ -2,7 +2,7 @@
 
 from collections import Counter
 
-from mastrmix.read_prep.phasing import _assign, _compatible, phasing
+from mastrmix.read_prep.phasing import _assign, _compatible, _informative_positions, phasing
 from tests.conftest import default_config
 
 
@@ -60,6 +60,14 @@ def test_compatibility():
     assert not _compatible("TG", "AG")
 
 
+def test_a_snp_exactly_on_the_min_minor_floor_is_informative():
+    # rows are (ce, klass, allele, pattern) by this point. 1 T in 20 called bases is exactly
+    # min_minor, and the cut is >=
+    rows = [(15.0, "?", "?", "A")] * 19 + [(15.0, "?", "?", "T")]
+    assert _informative_positions(rows, 1, config(min_minor=0.05)) == [0]
+    assert _informative_positions(rows, 1, config(min_minor=0.051)) == []
+
+
 def test_counts_stay_whole_and_the_drops_are_reported():
     # 4 A, 2 T, plus a deletion and an uncovered read - the last two could be either
     patterns = ["A", "A", "A", "A", "T", "T", "-", "."]
@@ -79,4 +87,29 @@ def test_a_locus_with_no_informative_snp_keeps_every_read():
     )
     assert informative == []
     assert sum(row[5] for row in molecule_rows) == len(patterns)
+    assert dropped == {}
+
+
+def test_the_haplotype_is_built_from_the_informative_columns_only():
+    # position 1 never varies, so the haplotype string is positions 0 and 2 joined
+    patterns = ["AGT"] * 5 + ["TGC"] * 5
+    molecule_rows, informative, dropped = phasing(
+        rows_for(patterns), legend_for(3), config(min_minor=0.05)
+    )
+    assert [row[1] for row in informative] == [0, 2]
+    assert {row[1] for row in molecule_rows} == {"AT", "TC"}
+    assert dropped == {}
+
+
+def test_an_unmapped_read_is_written_but_gets_no_vote():
+    # the unmapped pair saw T against three mapped A - counting them would make the SNP informative
+    rows = rows_for(["A", "A", "A"]) + [
+        ("u0", "AUT0", "", "", "Simple", "T"),
+        ("u1", "AUT0", "", "", "Simple", "T"),
+    ]
+    molecule_rows, informative, dropped = phasing(rows, legend_for(1), config(min_minor=0.05))
+    assert informative == []
+    # still written, under hap "." with the empty ce intact, so the totals reconcile
+    assert ("AUT0", ".", "?", "?", "", 2) in molecule_rows
+    assert sum(row[5] for row in molecule_rows) == 5
     assert dropped == {}
