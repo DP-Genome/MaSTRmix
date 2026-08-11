@@ -2,7 +2,7 @@
 
 import pytest
 
-from mixmastr.calibrate_grouped import calibrate_grouped, unit_lengths
+from mixmastr.sample_analysis.calibrate_grouped import calibrate_grouped, unit_lengths
 
 
 def catalogue(tmp_path, motifs):

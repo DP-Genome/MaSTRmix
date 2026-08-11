@@ -2,7 +2,7 @@
 
 import pytest
 
-from mixmastr.calibrate import _calibrate_amplification, _load_profiles
+from mixmastr.sample_analysis.calibrate import _calibrate_amplification, _load_profiles
 
 
 def truth_dir(tmp_path, *names):

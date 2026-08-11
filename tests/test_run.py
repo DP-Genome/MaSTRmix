@@ -15,7 +15,7 @@ from mixmastr.run import (
     write_profile,
     write_tsv,
 )
-from mixmastr.stutter import LocusStutter, StutterModel
+from mixmastr.sample_analysis.stutter import LocusStutter, StutterModel
 from tests.conftest import default_config
 
 
@@ -203,7 +203,7 @@ def test_the_manifest_records_the_assets_and_the_flag(tmp_path):
     import argparse
     import json
 
-    from mixmastr.qc import SampleQC
+    from mixmastr.sample_analysis.qc import SampleQC
 
     args = argparse.Namespace(
         mixture="M1", allow_uncalibrated=True, loci_dir=None, mixtures="mix", out="out"

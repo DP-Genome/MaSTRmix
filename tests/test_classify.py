@@ -11,7 +11,7 @@ import shutil
 import pytest
 
 from mixmastr import loci
-from mixmastr.stages.classify import (
+from mixmastr.read_prep.classify import (
     _classify_locus,
     _feed_unique,
     _stderr_text,

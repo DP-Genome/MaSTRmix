@@ -21,8 +21,8 @@ Source = "https://github.com/DP-Genome/MixMaSTR"
 
 [project.scripts]
 mixmastr = "mixmastr.run:main"
-mixmastr-calibrate = "mixmastr.calibrate:main"
-mixmastr-calibrate-grouped = "mixmastr.calibrate_grouped:main"
+mixmastr-calibrate = "mixmastr.sample_analysis.calibrate:main"
+mixmastr-calibrate-grouped = "mixmastr.sample_analysis.calibrate_grouped:main"
 
 [tool.setuptools.dynamic]
 version = { attr = "mixmastr.__version__" }

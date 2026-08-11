@@ -1,6 +1,6 @@
 """joining the structure call and the flank SNP bases onto one row per read."""
 
-from mixmastr.stages.join import join
+from mixmastr.read_prep.join import join
 
 
 def test_a_read_with_no_panel_snp_keeps_an_empty_field():

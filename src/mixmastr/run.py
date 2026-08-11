@@ -13,17 +13,17 @@ from dataclasses import asdict, replace
 from pathlib import Path
 
 from mixmastr import __version__, loci
-from mixmastr.axes import AXIS_HEADER, axis_table
 from mixmastr.config import Config
-from mixmastr.deconvolve import Deconvolution
+from mixmastr.deconvolution.deconvolve import Deconvolution
 from mixmastr.io import Sample
-from mixmastr.qc import AmplificationBaseline, qc_from_bam
-from mixmastr.stages.classify import classify
-from mixmastr.stages.flank_snps import flank_snps
-from mixmastr.stages.join import join
-from mixmastr.stages.patterns import patterns
-from mixmastr.stages.phasing import phasing
-from mixmastr.stutter import StutterModel
+from mixmastr.read_prep.classify import classify
+from mixmastr.read_prep.flank_snps import flank_snps
+from mixmastr.read_prep.join import join
+from mixmastr.read_prep.patterns import patterns
+from mixmastr.read_prep.phasing import phasing
+from mixmastr.sample_analysis.axes import AXIS_HEADER, axis_table
+from mixmastr.sample_analysis.qc import AmplificationBaseline, qc_from_bam
+from mixmastr.sample_analysis.stutter import StutterModel
 
 # where the assets sit under --assets. named so a different panel or catalogue can be pointed at
 # without renaming files on disk, which was the only way before.

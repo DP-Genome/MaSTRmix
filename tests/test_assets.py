@@ -4,8 +4,8 @@ import glob
 from collections import defaultdict
 
 from mixmastr import motif
-from mixmastr.calibrate import calibrate
-from mixmastr.stages.patterns import ANNOTATION, PREFIX
+from mixmastr.read_prep.patterns import ANNOTATION, PREFIX
+from mixmastr.sample_analysis.calibrate import calibrate
 
 
 def catalogue():

@@ -21,11 +21,11 @@ from pathlib import Path
 # run as a script from anywhere, so the repo root has to be on the path before mixmastr imports
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from mixmastr import deconvolve as dc  # noqa: E402
 from mixmastr import loci  # noqa: E402
 from mixmastr.config import Config  # noqa: E402
+from mixmastr.deconvolution import deconvolve as dc  # noqa: E402
 from mixmastr.io import Sample, load_truth  # noqa: E402
-from mixmastr.stutter import StutterModel  # noqa: E402
+from mixmastr.sample_analysis.stutter import StutterModel  # noqa: E402
 
 CALLS_HEADER = [
     "mixture",

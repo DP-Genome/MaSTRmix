@@ -13,7 +13,7 @@ from statistics import median, quantiles
 import pysam
 
 from mixmastr import loci
-from mixmastr.peaks import call_alleles
+from mixmastr.sample_analysis.peaks import call_alleles
 
 # amelogenin amplicon, X vs Y homolog - the read counts give us the sex dosage. these are the
 # hg38 windows and they are only the fallback: load_amelogenin reads them from an asset so a

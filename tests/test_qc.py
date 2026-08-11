@@ -1,9 +1,9 @@
 import pytest
 
-from mixmastr.calibrate import _interquartile_mean, calibrate
 from mixmastr.io import Sample
-from mixmastr.qc import AmplificationBaseline, qc
-from mixmastr.stutter import LocusStutter, StutterModel
+from mixmastr.sample_analysis.calibrate import _interquartile_mean, calibrate
+from mixmastr.sample_analysis.qc import AmplificationBaseline, qc
+from mixmastr.sample_analysis.stutter import LocusStutter, StutterModel
 from tests.conftest import default_config
 
 

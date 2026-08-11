@@ -6,7 +6,7 @@ guess: how big each locus's PCR stutter is, and what share of a run's reads each
 carries. Neither changes from one mixture to the next, so calibration lives here, on its own, and
 the pipeline only ever loads what this writes.
 
-    python -m mixmastr.calibrate --single-source assets/single_source/combined_summary_sup5.2.tsv
+    python -m mixmastr.sample_analysis.calibrate --single-source assets/single_source/combined_summary_sup5.2.tsv
 
 Writes config/stutter_ratios.tsv and config/locus_amplification.tsv (override with the --*-out flags).
 The model objects themselves live in stutter.py and qc.py: calibration is measured here, and
@@ -21,8 +21,8 @@ from statistics import fmean, median, quantiles, stdev
 
 from mixmastr import loci
 from mixmastr.io import load_truth
-from mixmastr.qc import AmplificationBaseline
-from mixmastr.stutter import LocusStutter, StutterModel
+from mixmastr.sample_analysis.qc import AmplificationBaseline
+from mixmastr.sample_analysis.stutter import LocusStutter, StutterModel
 
 # the combined file is the pipeline's; calibration wants one profile per known sample. excluded
 # by name, so a renamed combined table would be read as a person - the check below catches that
