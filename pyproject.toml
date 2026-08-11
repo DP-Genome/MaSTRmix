@@ -6,6 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "mastrmix"
 dynamic = ["version"]  # single source is src/mastrmix/__init__.py
 description = "SNP-anchored STR mixture deconvolution for ONT long reads"
+readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.11"
