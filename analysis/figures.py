@@ -15,8 +15,9 @@ Autosomal and Y are panelled apart because they are not the same problem. A Y lo
 the fit splits the depth two ways rather than four, and every reference sample here is male. Read
 the Y panel with one caveat the figure cannot show: at 44 percent of Y loci the two men carry the
 same allele, so the call is right whatever the fit does. Restricted to the loci where they differ,
-the minor is 70/70 correct at 3:1, 53/70 at 9:1 and 0/47 at 19:1 - the 19:1 Y column is carried
-entirely by the shared-allele loci. outcomes_<who>.tsv breaks both out.
+the minor is 70/70 correct at 3:1 and 53/70 at 9:1. The 19:1 numbers - 0/47, a column carried
+entirely by the shared-allele loci - come from calls.tsv directly, since 19:1 never reaches a
+figure or table here (RATIOS says why). outcomes_<who>.tsv breaks both out.
 
     python analysis/figures.py --calls analysis/results/calls.tsv --out analysis/figures/out
 """

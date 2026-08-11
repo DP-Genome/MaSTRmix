@@ -2,7 +2,7 @@
 
 # --- peak calling ---
 noise = 0.10        # a peak must hold at least this share of a locus's depth
-ratio_floor = 0.10  # mixture ratio is read only off peaks above this share
+ratio_floor = 0.10  # mixture ratio and the Y-locus male count both read only peaks above this share
 min_amplification = 0.20  # drop a locus that amplified below this share of its own expected level
 
 # --- flank SNPs ---

@@ -25,8 +25,8 @@ from mastrmix.sample_analysis.qc import AmplificationBaseline
 from mastrmix.sample_analysis.stutter import LocusStutter, StutterModel
 
 # the combined file is the pipeline's; calibration wants one profile per known sample. excluded
-# by name, so a renamed combined table would be read as a person - the check below catches that
-# by requiring a profile to look like one rather than by trusting the filename.
+# by filename and nothing else: renamed, it loads as a duplicate of one person's profile, ties
+# all of that person's barcodes in the rival test, and silently costs them.
 COMBINED = "truth_profiles.tsv"
 
 # a peak has to clear both of these to count as an allele when matching a barcode to a profile

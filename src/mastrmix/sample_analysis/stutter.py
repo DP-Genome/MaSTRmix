@@ -99,10 +99,11 @@ class StutterModel:
         motif. Where the motif didn't parse we fall back to peeling on CE, which is what the
         tool did everywhere before.
 
-        pass a list as `ledger` and every move comes back as
+        pass a list as `ledger` and each residue a non-allele peak hands back comes as
         (branch, from_identity, to_identity, reads) - which peak gave reads to which allele. the
-        pipeline never asks for it; it is here for tracing where a locus's reads went, which is
-        the only way to see the peel rather than its result.
+        reclaim between real co-alleles is not recorded, so a rebalanced heterozygote can leave
+        the ledger empty. the pipeline never asks for it; it is here for tracing where a locus's
+        reads went.
         """
         branches = defaultdict(lambda: defaultdict(float))
         keys = {}

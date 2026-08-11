@@ -54,7 +54,7 @@ class SampleQC:
     n_females: int
     phi: float | None  # major share, None when there's no ratio to give
     ci: tuple  # how much phi moved across loci. the flank-SNP ratio has none and repeats its point
-    ratio_source: str  # Y / autosomal / balanced / single-source / unsupported
+    ratio_source: str  # Y / informative / autosomal / balanced / single-source / unsupported / none
     y_ratio: float | None
     informative_ratio: float | None
     depth_ratio: float | None

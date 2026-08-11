@@ -2,21 +2,22 @@
 
 The other calibrator measures every locus on its own observations. That is the right thing when a
 locus has enough of them, but it leaves PENTAD with no row at all - all three reference samples
-are heterozygous one repeat apart there, so nothing is measurable - and it gives DYS393 a forward
-ratio of exactly zero, because the single-source table has no n+1 bin for it.
+are heterozygous one repeat apart there, so nothing is measurable. The single-source table also
+has no n+1 bin for DYS393, which the per-locus calibrator now fills by borrowing a pooled
+median; grouping is an alternative answer to the same hole.
 
 Slippage tracks the repeat unit far more than it tracks the locus: on this data the trinucleotides
-average 0.235, the tetranucleotides 0.109 and the pentanucleotides 0.043. So pooling every
-observation from loci that share a unit length gives a locus with thin or missing data a number
-from the right neighbourhood instead of no number, or a global average that would be roughly three
-times too high for a pentanucleotide.
+average 0.235, the tetranucleotides 0.109 and the pentanucleotides 0.043, with the panel's one
+hexanucleotide a group of its own. So pooling every observation from loci that share a unit length
+gives a locus with thin or missing data a number from the right neighbourhood instead of no
+number, or a global average that would be roughly three times too high for a pentanucleotide.
 
 Writes one row per locus, each carrying its group's value, so the table drops straight into the
 pipeline in place of the per-locus one. In these rows n_obs is the number of loci pooled, not the
 number of observations, because the spread beside it is pooled across those loci. Every locus takes the group's number, including the ones
 with a perfectly good measurement of their own - that is the point, since the question this
 answers is what pooling costs, not how to build the best table. It costs a lot at a locus whose
-own ratio is far from its group's: TH01 measures 0.015 and its group says 0.111, and peeling
+own ratio is far from its group's: TH01 measures 0.0118 and its group says 0.111, and peeling
 TH01 with the grouped table folds a 200-read minor allele into the major that the per-locus
 table keeps. Use calibrate.py for a table to actually run with.
 

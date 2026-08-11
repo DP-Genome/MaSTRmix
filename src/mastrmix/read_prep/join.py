@@ -9,7 +9,8 @@ def join(classify_rows, snp_rows):
     rows are passed in directly rather than globbed for the "latest" run. a read that spans
     no panel SNP keeps an empty SNP field.
     """
-    # structure call per read (the full set of classified reads, nothing dropped)
+    # structure call per read. a duplicated (locus, read_id) row collapses last-wins, which
+    # classify's primary-only filter keeps off clean input
     struct = {}
     for locus, read_id, contig, ce, structure in classify_rows:
         struct[(locus.upper(), read_id)] = (locus, contig, ce, structure)

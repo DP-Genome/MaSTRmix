@@ -1,5 +1,5 @@
-"""Driver for one mixture: run the five stages (reads -> molecules.tsv), then work out how
-many people are in the sample, the mixture ratio, and finally the two profiles.
+"""Driver for one mixture: run the five read_prep steps (reads -> molecules.tsv), then work out
+how many people are in the sample, the mixture ratio, and finally the two profiles.
 
 Run it like:  mastrmix C1_P3 --mixtures /path/to/mixtures
 """
@@ -45,8 +45,8 @@ EXIT_UNSUPPORTED = 4
 
 
 def run_pipeline(mix, mixture_dir, assets, config, panel=None, loci_dir=None, db_bed=None):
-    """Chain the five stages for one mixture and hand back (molecule_rows, informative_rows,
-    locus_status, axis_rows).
+    """Chain the five read_prep steps for one mixture and hand back (molecule_rows,
+    informative_rows, locus_status, axis_rows).
 
     The three asset paths default to the shipped layout but are arguments, because four panels
     ship and only one of them was ever reachable.
@@ -375,8 +375,8 @@ def main():
             print(f"--threads: {error}", file=sys.stderr)
             return EXIT_BAD_INPUT
 
-    # make the output dir before the expensive stages, so an unwritable --out costs a second
-    # rather than the whole alignment
+    # make the output dir before the expensive read_prep steps, so an unwritable --out costs a
+    # second rather than the whole alignment
     out_dir = Path(args.out) / args.mixture
     try:
         out_dir.mkdir(parents=True, exist_ok=True)
@@ -398,9 +398,9 @@ def main():
         print(f"pipeline failed: {error}", file=sys.stderr)
         return EXIT_NO_DATA
     except OSError as error:
-        # a malformed or unreadable asset. the stages raise KeyError and ValueError too, but those
-        # are the shape a real bug in a stage throws, so they stay uncaught rather than being
-        # laundered into a clean exit code.
+        # a malformed or unreadable asset. the read_prep steps raise KeyError and ValueError too,
+        # but those are the shape a real bug in a step throws, so they stay uncaught rather than
+        # being laundered into a clean exit code.
         print(f"could not read an input file: {error}", file=sys.stderr)
         return EXIT_BAD_INPUT
     write_tsv(out_dir / "molecules.tsv", MOLECULE_HEADER, molecule_rows)
@@ -476,7 +476,7 @@ def main():
         f"\ncontributors {result.n_contributors}  ({result.n_males} male, {result.n_females} female)"
     )
     if result.phi is None:
-        # qc could not settle on a ratio (single source, too many people, etc.) so there is
+        # qc could not settle on a ratio (single source, too many people, etc.).
         # this tool splits two people and only two. say which side of that the sample fell on,
         # in the same words either way, so a reader does not have to know what "single-source"
         # or "unsupported" mean.

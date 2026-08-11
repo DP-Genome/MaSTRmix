@@ -5,9 +5,11 @@ reshaping. Alongside the call it records what the two extra axes had to work wit
 how many flank haplotypes, how many structure classes - and what the same fit would have said on
 length alone, which is the comparison the whole method rests on.
 
-The length-only column is deliberately unpeeled. Peeling needs an axis to peel within; a tool that
-only measures length has nothing to branch on, so giving it a peel would be crediting it with the
-thing being tested.
+The length-only column is deliberately unpeeled, and that withholds more than the extra axes: the
+stutter model can peel along the CE lattice alone - it does exactly that for a read whose motif
+did not parse - and real length-based tools filter stutter too. The gap this column shows
+therefore bundles the axes together with all stutter correction, an upper bound on what the axes
+alone contribute rather than a clean measurement of it.
 
     python analysis/score_runs.py --runs output/runs --out analysis/results
 """
@@ -56,7 +58,7 @@ class LengthOnly:
     """Stands in for the stutter model when the only axis is repeat length.
 
     resolve() pools every molecule at a locus by CE and hands it back unpeeled, so the fit sees
-    exactly what a length-based tool would see.
+    bare lengths with no stutter correction.
     """
 
     def __init__(self, calibrated):

@@ -22,17 +22,17 @@ def load_molecules(path):
             fields = line.rstrip("\n").split("\t")
             if len(fields) != 6:
                 continue  # not a full row, skip it
-            locus, snp, klass, allele, ce, reads = fields
+            locus, snp, klass, motif, ce, reads = fields
             if not ce:
                 continue
             try:
                 ce = float(ce)
-                # fractional after phasing shares a read with a missing SNP over the haplotypes
-                # it could have come from
+                # phasing writes whole counts, but peeled.tsv shares these columns and the
+                # peel moves fractional reads, so the reader takes float
                 reads = float(reads)
             except ValueError:
                 continue  # junk in the CE or reads column
-            molecules[locus].append((snp, klass, allele, ce, reads))
+            molecules[locus].append((snp, klass, motif, ce, reads))
             depth[locus] += reads
     return dict(molecules), dict(depth)
 

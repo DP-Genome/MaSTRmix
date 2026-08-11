@@ -63,8 +63,8 @@ class Config:
             value = getattr(self, name)
             if not isinstance(value, int | float) or isinstance(value, bool):
                 raise ValueError(f"{name} must be a number, got {value!r}")
-            # threads = 16.0 and max_candidates = 8.5 both passed here and then failed much later
-            # inside the fit, with an error naming neither the knob nor the file
+            # threads = 16.0 and max_candidates = 8.5 both passed here and then failed much later,
+            # threads in minimap2's argv and max_candidates in the fit, naming neither knob nor file
             if isinstance(low, int) and isinstance(high, int) and not isinstance(value, int):
                 raise ValueError(f"{name} must be a whole number, got {value!r}")
             if not low <= value <= high:

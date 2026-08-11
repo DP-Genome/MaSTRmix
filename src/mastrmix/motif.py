@@ -59,8 +59,9 @@ def allele(blocks):
 def repeats(blocks):
     # whole repeats plus leftover bases / 10, so TCTA_[TCTG]3_TC_[TCTA]11 comes out 15.2.
     # not the locus's CE designation for 15 of the 44 loci, which carry a constant offset because
-    # the allele name counts only the variable region - the pipeline takes CE off the contig name,
-    # this is only for stepping around the lattice where the differences are what matter.
+    # the allele name counts only the variable region - the pipeline takes CE off the contig name
+    # and steps it directly, so nothing in it calls this; the tests keep it to check that a parse
+    # and its lattice steps add up.
     if not blocks:
         return 0.0
     lengths = Counter(len(unit) for unit, _count in blocks)

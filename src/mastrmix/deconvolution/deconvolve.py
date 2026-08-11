@@ -48,8 +48,8 @@ class LocusFit:
     def status(self, who):
         plausible = self.plausible[who]
         if plausible == [()]:
-            # nothing but the empty genotype fits, i.e. a woman at a Y locus. that is not the
-            # same as being unable to tell, so it gets its own label
+            # unreachable today: the empty genotype only arises from the mixed male/female
+            # ploidy pair, where it always ties with the man's allele and reads "unresolved"
             return "not applicable"
         return "unresolved" if len(plausible) > 1 else "resolved"
 
@@ -68,7 +68,8 @@ class LocusFit:
         return _pinned(self.candidates, self._ploidies, self.phi, who, chosen, self._tolerance)
 
     def assignment_rows(self):
-        """(contributor, identity, share) per chromosome copy, for assignments.tsv."""
+        """(contributor, identity, share of the kept atoms' depth) per chromosome copy, for
+        assignments.tsv."""
         rows = []
         for who in ("major", "minor"):
             for k in self.slots(who):
@@ -77,7 +78,11 @@ class LocusFit:
         return rows
 
     def possibility_rows(self, major_genotype):
-        """(contributor, genotype, reason) for every near-tie, or [] when neither side was one."""
+        """(contributor, genotype, reason) for every near-tie, or [] when neither side was one.
+
+        Minor reasons are read against `major_genotype`, so on a major near-tie the reference is
+        itself just the tie _best_split reached first.
+        """
         rows = [("major", g, _zygosity(g)) for g in self.plausible["major"]]
         rows += [("minor", g, _reason(g, major_genotype)) for g in self.plausible["minor"]]
         if len(self.plausible["major"]) > 1 or len(self.plausible["minor"]) > 1:
@@ -123,12 +128,13 @@ class Deconvolution:
         }
 
 
+# each wrapper below builds a fresh Deconvolution and reads a single output off it, so a caller
+# wanting several outputs refits every locus per call - run.py holds one Deconvolution instead
 def deconvolve(sample, model, config, phi, n_males=2, n_females=0):
     """Return four dicts keyed by locus: the major profile, the minor profile, and a per-contributor
-    call status for each ("resolved", "unresolved" when a near-tie means the fit can't uniquely pin
-    that contributor's genotype, or "not applicable" when they have no chromosome here). Autosomal
-    loci give each contributor two alleles. Y loci go by the sex makeup qc worked out, since only a
-    man has a Y to call."""
+    call status for each ("resolved", or "unresolved" when a near-tie means the fit can't uniquely
+    pin that contributor's genotype). Autosomal loci give each contributor two alleles. Y loci go by
+    the sex makeup qc worked out, since only a man has a Y to call."""
     return Deconvolution(sample, model, config, phi, n_males, n_females).profiles()
 
 
@@ -148,10 +154,10 @@ def called_identities(sample, model, config, phi, n_males=2, n_females=0):
 
 
 def candidate_alleles(sample, model, config, locus):
-    """The peeled atoms with the most reads at this locus (top config.max_candidates), each as
-    ((snp, structure class, motif, ce) identity, share of locus depth), biggest first. Two people make
-    at most four real alleles, so the top few atoms are the real ones and the rest is stutter or
-    noise - no depth threshold needed, the count of people is the cutoff."""
+    """The peeled atoms with the most reads at this locus (top config.max_candidates), each as an
+    ((snp, structure class, motif, ce) identity, share of the kept atoms' depth) pair, biggest
+    first. Two people make at most four real alleles, so the top few atoms are the real ones and
+    the rest is stutter or noise - no depth threshold needed, the count of people is the cutoff."""
     if sample.depth.get(locus, 0) <= 0:
         return []
     atoms = model.resolve(sample.molecules[locus], locus)
@@ -244,8 +250,9 @@ def _plausible(candidates, ploidies, phi, which, tolerance):
 
 def _best_split(candidates, ploidies, phi):
     # the split whose predicted depth per atom best matches what we saw, over every ploidy
-    # assignment on offer. an exact tie goes to whichever came out of the loop first, but the
-    # caller calls that "unresolved" anyway so the arbitrary winner never gets written down.
+    # assignment on offer. an exact tie goes to whichever came out of the loop first; the caller
+    # calls that "unresolved", which blanks the profile, though the winner's atoms still reach
+    # assignments.tsv with only the method column to flag them.
     best = None
     for ploidy, major_slots, minor_slots, residual in _all_splits(candidates, ploidies, phi):
         if best is None or residual < best[0]:

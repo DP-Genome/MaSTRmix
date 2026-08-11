@@ -29,7 +29,7 @@ jobs:
       # its own. classify checks for both before doing anything, so a test that reaches it has
       # to say they are there rather than rely on the machine.
       - run: pytest -q
-      # the console script is declared in pyproject and nothing else here would notice if it
+      # the console scripts are declared in pyproject and nothing else here would notice if one
       # stopped resolving or an import broke on a clean install
       - run: mastrmix --help
       - run: mastrmix-calibrate --help
