@@ -3,7 +3,7 @@ into one."""
 
 import json
 
-from mastrmix.io import Sample
+from mastrmix.io import BadInput, Sample
 from mastrmix.run import (
     DEFAULT_BED,
     DEFAULT_LOCI,
@@ -247,8 +247,10 @@ def test_the_manifest_records_the_assets_and_the_flag(tmp_path):
 def test_a_refused_run_still_writes_the_documented_files(tmp_path):
     # a reader finding no minor_profile.tsv cannot tell a refused run from a crashed one
     path = tmp_path / "minor_profile.tsv"
-    write_profile(path, {}, {})
-    assert path.read_text().splitlines() == ["locus\tallele1\tallele2\tmethod"]
+    write_profile(path, {}, {}, {})
+    assert path.read_text().splitlines() == [
+        "locus\tallele1\tallele2\tmethod\thaplotype1\thaplotype2\tstructure1\tstructure2"
+    ]
 
 
 def test_a_bam_with_no_index_is_reported_before_the_run_starts(tmp_path):
@@ -330,10 +332,17 @@ def test_a_single_source_run_is_refused_with_every_documented_file(tmp_path, mon
     )
     code = main_with(argv)
     assert code == EXIT_SINGLE_SOURCE
-    assert read(out / "major_profile.tsv") == ["locus\tallele1\tallele2\tmethod"]
-    assert read(out / "minor_profile.tsv") == ["locus\tallele1\tallele2\tmethod"]
+    profile_header = (
+        "locus\tallele1\tallele2\tmethod\thaplotype1\thaplotype2\tstructure1\tstructure2"
+    )
+    assert read(out / "major_profile.tsv") == [profile_header]
+    assert read(out / "minor_profile.tsv") == [profile_header]
     assert read(out / "possibilities.tsv") == [
         "locus\tcontributor\tallele1\tallele2\treason\tmethod"
+    ]
+    # same header as a successful run, so a stale assignments.tsv cannot survive a rerun
+    assert read(out / "assignments.tsv") == [
+        "locus\tcontributor\tCE\tsnp_haplotype\tstructure_class\tmotif\tshare\tmethod"
     ]
     assert "-\tless_than_2_profiles\t1 contributors detected" in read(out / "locus_status.tsv")
     manifest = json.loads((out / "run_manifest.json").read_text())
@@ -374,3 +383,16 @@ def test_a_two_person_run_exits_ok_and_calls_the_locus(tmp_path, monkeypatch):
     assert any(line.startswith("AUT0\tcalled") for line in read(out / "locus_status.tsv"))
     manifest = json.loads((out / "run_manifest.json").read_text())
     assert manifest["counts"]["loci_fitted"] == 1
+
+
+def test_a_missing_tool_or_bad_asset_exits_bad_input_not_no_data(tmp_path, monkeypatch, capsys):
+    # a batch harness triaging exit codes must not read a broken install as an empty sample
+    argv, out = pipeline_layout(tmp_path)
+
+    def broken(*args, **kwargs):
+        raise BadInput("minimap2 is not installed or not on PATH")
+
+    monkeypatch.setattr("mastrmix.run.run_pipeline", broken)
+    code = main_with(argv)
+    assert code == EXIT_BAD_INPUT
+    assert "bad input" in capsys.readouterr().err

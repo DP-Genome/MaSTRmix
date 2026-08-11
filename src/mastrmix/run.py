@@ -15,7 +15,7 @@ from pathlib import Path
 from mastrmix import __version__, loci
 from mastrmix.config import Config
 from mastrmix.deconvolution.deconvolve import Deconvolution
-from mastrmix.io import Sample
+from mastrmix.io import BadInput, Sample
 from mastrmix.read_prep.classify import classify
 from mastrmix.read_prep.flank_snps import flank_snps
 from mastrmix.read_prep.join import join
@@ -394,13 +394,17 @@ def main():
             args.loci_dir,
             args.db_bed,
         )
+    except BadInput as error:
+        # a missing tool or a malformed asset is not this sample's fault - exit 1, not 2
+        print(f"bad input: {error}", file=sys.stderr)
+        return EXIT_BAD_INPUT
     except RuntimeError as error:
         print(f"pipeline failed: {error}", file=sys.stderr)
         return EXIT_NO_DATA
     except OSError as error:
-        # a malformed or unreadable asset. the read_prep steps raise KeyError and ValueError too,
-        # but those are the shape a real bug in a step throws, so they stay uncaught rather than
-        # being laundered into a clean exit code.
+        # an unreadable file. the read_prep steps raise KeyError and ValueError too, but those
+        # are the shape a real bug in a step throws, so they stay uncaught rather than being
+        # laundered into a clean exit code.
         print(f"could not read an input file: {error}", file=sys.stderr)
         return EXIT_BAD_INPUT
     write_tsv(out_dir / "molecules.tsv", MOLECULE_HEADER, molecule_rows)
@@ -410,8 +414,12 @@ def main():
     print(f"{len(molecule_rows)} molecules over {n_loci} loci -> {out_dir}/molecules.tsv")
 
     sample = Sample.from_dir(out_dir, args.mixture)
-    model = StutterModel.from_tsv(args.stutter, config.stutter_band_sd)
-    baseline = AmplificationBaseline.from_tsv(args.amplification)
+    try:
+        model = StutterModel.from_tsv(args.stutter, config.stutter_band_sd)
+        baseline = AmplificationBaseline.from_tsv(args.amplification)
+    except BadInput as error:
+        print(f"bad calibration table: {error}", file=sys.stderr)
+        return EXIT_BAD_INPUT
 
     # a locus we expect to see but have no stutter row for is a gap in the calibration, not a
     # property of this sample - say so once at the top rather than per run
@@ -484,12 +492,15 @@ def main():
             print(f"more than 2 profiles detected ({result.n_contributors})")
         else:
             print(f"less than 2 profiles detected ({result.n_contributors})")
-        # the profile files are the documented output, so write them empty rather than leave the
-        # directory half-populated. a reader finding no minor_profile.tsv cannot tell a refused
-        # run from a crashed one; a header with no rows and the reason in locus_status.tsv can.
-        write_profile(out_dir / "major_profile.tsv", {}, {})
-        write_profile(out_dir / "minor_profile.tsv", {}, {})
+        # every documented output gets written empty, with the same headers a successful run
+        # uses, rather than leaving the directory half-populated. a reader finding no
+        # minor_profile.tsv cannot tell a refused run from a crashed one, and a stale
+        # assignments.tsv from an earlier run into the same --out would pass off old calls as
+        # this one's.
+        write_profile(out_dir / "major_profile.tsv", {}, {}, {})
+        write_profile(out_dir / "minor_profile.tsv", {}, {}, {})
         write_possibilities(out_dir / "possibilities.tsv", {})
+        write_assignments(out_dir / "assignments.tsv", {}, {}, {})
         detected = "more" if result.n_contributors > 2 else "less"
         status.append(
             ("-", f"{detected}_than_2_profiles", f"{result.n_contributors} contributors detected")

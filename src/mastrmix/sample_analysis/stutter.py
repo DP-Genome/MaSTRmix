@@ -6,6 +6,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 
 from mastrmix import motif
+from mastrmix.io import BadInput
 
 
 def _order(key):
@@ -58,11 +59,17 @@ class StutterModel:
     def __getitem__(self, locus):
         return self.ratios[locus]
 
+    COLUMNS = ("locus", "sr_minus", "sr_plus", "sd_minus", "sd_plus", "n_obs")
+
     @classmethod
     def from_tsv(cls, path, band=2.0):
         ratios = {}
         with open(path) as handle:
-            next(handle)  # skip the header row
+            header = handle.readline()  # an empty file loads as an empty model, like the baseline
+            if header and tuple(header.rstrip("\n").split("\t")) != cls.COLUMNS:
+                # a reordered header would load the sds as ratios and peel quietly wrong
+                want = "\t".join(cls.COLUMNS)
+                raise BadInput(f"{path}: header is {header.rstrip()!r}, want {want!r}")
             for line in handle:
                 fields = line.rstrip("\n").split("\t")
                 if len(fields) != 6:
@@ -77,7 +84,7 @@ class StutterModel:
 
     def to_tsv(self, path):
         with open(path, "w") as out:
-            out.write("locus\tsr_minus\tsr_plus\tsd_minus\tsd_plus\tn_obs\n")
+            out.write("\t".join(self.COLUMNS) + "\n")
             for locus in sorted(self.ratios):
                 s = self.ratios[locus]
                 out.write(

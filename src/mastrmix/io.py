@@ -5,6 +5,14 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 
+class BadInput(RuntimeError):
+    """An input file, asset or tool the run cannot go on without.
+
+    run.py exits 1 on these; a plain RuntimeError reads as the sample having no data and exits
+    2, which is the wrong verdict for a broken install or a malformed table.
+    """
+
+
 def load_molecules(path):
     """Read molecules.tsv.
 

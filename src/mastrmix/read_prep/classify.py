@@ -16,6 +16,7 @@ import tempfile
 import threading
 
 from mastrmix import loci
+from mastrmix.io import BadInput
 
 # how the upstream binning tool names a per-locus bam. the locus is whatever precedes this.
 ISO_PATTERN = "_{mix}.bam_alignment.sorted.bam"
@@ -105,9 +106,7 @@ def _remap(bam, ref, threads, stats):
                 text=True,
             )
         except FileNotFoundError as missing:
-            raise RuntimeError(
-                f"could not start the aligner ({missing}); is it on PATH?"
-            ) from missing
+            raise BadInput(f"could not start the aligner ({missing}); is it on PATH?") from missing
 
         feeder = threading.Thread(
             target=_feed_unique, args=(fastq.stdout, align.stdin, stats), daemon=True
@@ -127,18 +126,18 @@ def _remap(bam, ref, threads, stats):
 
         # only now, once the reads are all out, check that nothing failed on the way
         if align.returncode != 0:
-            raise RuntimeError(
+            raise BadInput(
                 f"minimap2 failed on {ref} (exit {align.returncode}): {_stderr_text(err_align)}"
             )
         if fastq.returncode not in (0, None):
-            raise RuntimeError(
+            raise BadInput(
                 f"samtools fastq failed on {bam} (exit {fastq.returncode}): "
                 f"{_stderr_text(err_fastq)}"
             )
         if stats["truncated"]:
-            raise RuntimeError(f"samtools fastq output ended mid-record on {bam}")
+            raise BadInput(f"samtools fastq output ended mid-record on {bam}")
         if stats.get("error"):
-            raise RuntimeError(f"the read feeder failed on {bam}: {stats['error']}")
+            raise BadInput(f"the read feeder failed on {bam}: {stats['error']}")
     finally:
         # if we leave early (an exception, or the caller stops consuming) don't strand the
         # processes holding a pipe open
@@ -164,11 +163,11 @@ def _classify_locus(locus, bam, ref, threads, structures, stats, lines=None):
             continue
         parts = line.rstrip("\n").split("\t")
         if len(parts) < 3:
-            raise RuntimeError(f"truncated SAM record from minimap2 on {ref}: {line[:80]!r}")
+            raise BadInput(f"truncated SAM record from minimap2 on {ref}: {line[:80]!r}")
         try:
             flag = int(parts[1])
         except ValueError as bad:
-            raise RuntimeError(f"unreadable SAM flag from minimap2 on {ref}: {bad}") from bad
+            raise BadInput(f"unreadable SAM flag from minimap2 on {ref}: {bad}") from bad
         if flag & 0x100 or flag & 0x800:  # secondary / supplementary alignment
             continue
         read_id = parts[0]
@@ -192,7 +191,7 @@ def classify(iso_dir, loci_dir, mix, config, pattern=ISO_PATTERN):
     # check the tools exist first, otherwise every locus would "fail" the same confusing way
     for tool in ("samtools", "minimap2"):
         if shutil.which(tool) is None:
-            raise RuntimeError(f"{tool} is not installed or not on PATH")
+            raise BadInput(f"{tool} is not installed or not on PATH")
 
     structures = load_structure_types(loci_dir)
     suffix = pattern.format(mix=mix)

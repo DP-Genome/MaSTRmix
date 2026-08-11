@@ -352,16 +352,15 @@ def amelogenin_counts(bam_path, min_mapq, windows=(AMELX, AMELY)):
 
 
 def qc_from_bam(sample, model, config, bam_path, amelogenin_bed=None):
-    # read the amelogenin sex dosage off the bam. if that fails (missing index, no pysam, ...)
-    # losing the whole run over it would be worse, so we warn and carry on without the sex
-    # check - qc() already copes with amelogenin=None.
-    windows = (AMELX, AMELY)
-    if amelogenin_bed:
-        windows = load_amelogenin(amelogenin_bed)
+    # read the amelogenin sex dosage off the bam. if the bed or the bam lets us down (missing
+    # file, no AMELX row, a coordinate that is not a number) losing the whole run over it would
+    # be worse, so we warn and carry on without the sex check - qc() already copes with
+    # amelogenin=None.
     try:
+        windows = load_amelogenin(amelogenin_bed) if amelogenin_bed else (AMELX, AMELY)
         amelogenin = amelogenin_counts(bam_path, config.amel_min_mapq, windows)
-    except (RuntimeError, OSError) as error:
-        print(f"warning: could not read amelogenin from {bam_path}: {error}", file=sys.stderr)
+    except (RuntimeError, OSError, ValueError) as error:
+        print(f"warning: could not read the amelogenin dosage: {error}", file=sys.stderr)
         print("  carrying on without the sex check", file=sys.stderr)
         amelogenin = None
     return qc(sample, model, config, amelogenin=amelogenin)

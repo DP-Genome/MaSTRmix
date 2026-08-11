@@ -13,6 +13,7 @@ import sys
 import pysam
 
 from mastrmix import loci
+from mastrmix.io import BadInput
 
 # a panel does not have to spell its columns the way this one does. first match wins.
 CHROM_COLUMNS = ("chr_hg38", "chrom", "chr", "chromosome")
@@ -30,13 +31,13 @@ def load_str_spans(db_bed):
             if not line.strip() or line.startswith(("#", "track", "browser")):
                 continue
             if len(fields) < 4:
-                raise RuntimeError(f"{db_bed} line {number}: need 4 columns, got {len(fields)}")
+                raise BadInput(f"{db_bed} line {number}: need 4 columns, got {len(fields)}")
             try:
                 spans[fields[3].upper()] = (int(fields[1]), int(fields[2]))
             except ValueError as bad:
-                raise RuntimeError(f"{db_bed} line {number}: {bad}") from bad
+                raise BadInput(f"{db_bed} line {number}: {bad}") from bad
     if not spans:
-        raise RuntimeError(f"{db_bed} defines no loci")
+        raise BadInput(f"{db_bed} defines no loci")
     return spans
 
 
@@ -44,7 +45,7 @@ def _column(col, names, path):
     for name in names:
         if name in col:
             return col[name]
-    raise RuntimeError(f"{path}: no column named any of {names}, found {sorted(col)}")
+    raise BadInput(f"{path}: no column named any of {names}, found {sorted(col)}")
 
 
 def load_flank_snps(panel_path, spans, config):
@@ -55,12 +56,12 @@ def load_flank_snps(panel_path, spans, config):
         header = handle.readline().rstrip("\n").split("\t")
         col = {name: i for i, name in enumerate(header)}
         if "locus" not in col:
-            raise RuntimeError(f"{panel_path}: no 'locus' column, found {sorted(col)}")
+            raise BadInput(f"{panel_path}: no 'locus' column, found {sorted(col)}")
         chrom_at = _column(col, CHROM_COLUMNS, panel_path)
         pos_at = _column(col, POS_COLUMNS, panel_path)
         maf_at = col.get("MAF_global")
         if maf_at is None:
-            raise RuntimeError(f"{panel_path}: no 'MAF_global' column, found {sorted(col)}")
+            raise BadInput(f"{panel_path}: no 'MAF_global' column, found {sorted(col)}")
         for line in handle:
             f = line.rstrip("\n").split("\t")
             locus = f[col["locus"]]
@@ -105,12 +106,12 @@ def flank_snps(genome_bam, panel_path, db_bed, config):
     # this stage feeds the whole molecule method, so a missing or unindexed bam gets a clear
     # error rather than a cryptic pysam one - there's no sensible way to carry on here.
     if not os.path.exists(genome_bam):
-        raise RuntimeError(f"genome bam not found: {genome_bam}")
+        raise BadInput(f"genome bam not found: {genome_bam}")
 
     rows = []
     with pysam.AlignmentFile(genome_bam, "rb") as bam:
         if not bam.has_index():
-            raise RuntimeError(f"genome bam has no index; run: samtools index {genome_bam}")
+            raise BadInput(f"genome bam has no index; run: samtools index {genome_bam}")
         absent = set()
         bam_references = bam.references
         for locus, chrom, pos, rsid, ref, alt in snps:
@@ -149,7 +150,7 @@ def flank_snps(genome_bam, panel_path, db_bed, config):
                             base = "."
                     rows.append((locus, read.query_name, chrom, pos, rsid, ref, alt, base))
     if absent and len(absent) == len({chrom for _l, chrom, *_rest in snps}):
-        raise RuntimeError(
+        raise BadInput(
             f"none of the panel's contigs are in {genome_bam} ({sorted(absent)[:3]} vs "
             f"{list(bam_references)[:3]}); the panel and the bam use different naming"
         )

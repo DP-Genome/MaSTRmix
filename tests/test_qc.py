@@ -1,7 +1,7 @@
 import pytest
 
 from mastrmix.io import Sample
-from mastrmix.sample_analysis.qc import AmplificationBaseline, qc
+from mastrmix.sample_analysis.qc import AmplificationBaseline, qc, qc_from_bam
 from mastrmix.sample_analysis.stutter import LocusStutter, StutterModel
 from tests.conftest import default_config
 
@@ -228,3 +228,13 @@ def test_amplification_roundtrips_through_tsv(tmp_path):
     back = AmplificationBaseline.from_tsv(path)
     assert back.shares["VWA"] == pytest.approx(0.05)
     assert back.shares["D22S1045"] == pytest.approx(0.0014)
+
+
+def test_a_malformed_amelogenin_bed_warns_and_drops_the_sex_check(tmp_path, capsys):
+    # an excel export writes 11,296,000 - that costs the sex check, not the run
+    bed = tmp_path / "amelogenin.bed"
+    bed.write_text("chrX\t11,296,000\t11297500\tAMELX\nchrY\t6869000\t6870500\tAMELY\n")
+    sample, model = build(repeat("AUT", 3, [(10, 300), (13, 300), (16, 300), (19, 300)]))
+    r = qc_from_bam(sample, model, default_config(), tmp_path / "absent.bam", bed)
+    assert "carrying on without the sex check" in capsys.readouterr().err
+    assert r.n_contributors == 2

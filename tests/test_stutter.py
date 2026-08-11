@@ -215,3 +215,19 @@ def test_the_band_widens_with_the_measured_spread():
     # 150 of 1000 is 0.15: outside 0.10 + 2*0.01, inside 0.10 + 2*0.05
     assert len(tight.resolve(molecules, "AUT0")) == 2
     assert len(wide.resolve(molecules, "AUT0")) == 1
+
+
+def test_an_empty_stutter_table_loads_as_an_empty_model(tmp_path):
+    path = tmp_path / "stutter.tsv"
+    path.write_text("")
+    assert StutterModel.from_tsv(path).ratios == {}
+
+
+def test_a_reordered_stutter_header_is_refused_not_misread(tmp_path):
+    # sd_minus in sr_minus's seat would have loaded the sds as ratios
+    path = tmp_path / "stutter.tsv"
+    path.write_text(
+        "locus\tsd_minus\tsd_plus\tsr_minus\tsr_plus\tn_obs\nTEST\t0.0\t0.0\t0.1\t0.05\t9\n"
+    )
+    with pytest.raises(RuntimeError, match="header"):
+        StutterModel.from_tsv(path)
