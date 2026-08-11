@@ -138,8 +138,9 @@ class StutterModel:
     def _peel(self, histogram, locus, moves=None):
         """Fold stutter into its parent allele in two passes, so nothing is peeled twice.
 
-        Pass 1 goes tallest first and calls a peak a real allele unless a taller real neighbour
-        one repeat away already explains the reads it holds. Pass 2 lets each real allele take
+        Pass 1 goes tallest first and calls a peak a real allele unless a taller neighbour one
+        repeat away already explains the reads it holds - an allele by its stutter, a rejected
+        peak by the cascade of its own. Pass 2 lets each real allele take
         back the stutter it threw onto its neighbours, co-alleles included, since stutter lands
         on a neighbour whether or not that neighbour is an allele too, and peeling it there is
         what keeps a heterozygote balanced.
@@ -172,7 +173,12 @@ class StutterModel:
                 (-1, stutter.sr_plus, stutter.sd_plus),
             ):
                 for parent, _w in neighbours(key, step):
-                    if parent in real and histogram[parent] > height:
+                    # any taller peak explains, allele or not: a rejected peak is all stutter,
+                    # and stutter re-amplifies and slips again, so its n-2 cascade runs at the
+                    # same ratio. taller means already classified, tallest first. .get, because
+                    # a bare lookup would write the unobserved parent into the defaultdict and
+                    # thrown() would start splitting over phantom products
+                    if histogram.get(parent, 0.0) > height:
                         band = ratio + self.band * spread
                         explained += thrown(parent, -step, band).get(key, 0.0)
             if height > explained:
@@ -180,8 +186,7 @@ class StutterModel:
 
         # pass 2a: each real allele reclaims the stutter it threw onto a real co-allele. stutter
         # lands on a neighbour whether or not that neighbour is a real allele too, and peeling it
-        # there is what keeps a heterozygote balanced. only real alleles get a turn, so a stutter
-        # peak never seeds stutter of its own (no n-2 leak).
+        # there is what keeps a heterozygote balanced. only real alleles get a turn here.
         counts = dict(histogram)
         for allele in sorted(real, key=lambda k: (histogram[k], _order(k)), reverse=True):
             for step, ratio in ((-1, stutter.sr_minus), (1, stutter.sr_plus)):
@@ -192,17 +197,18 @@ class StutterModel:
                         counts[allele] += moved
 
         # pass 2b: whatever is left on a peak that isn't a real allele is stutter, so give the
-        # whole thing back, split by how much each neighbour was expected to throw. pass 1 only
-        # rejects a peak when a taller real neighbour explains it, so there's always somewhere
-        # to put it.
-        for key in sorted(counts, key=_order):
-            if key in real:
-                continue
+        # whole thing back, split by how much each claimant was expected to throw. shortest peaks
+        # go first, so a cascade drains up its chain one step at a time until an allele takes
+        # the lot.
+        rejected = (k for k in counts if k not in real)
+        for key in sorted(rejected, key=lambda k: (histogram[k], _order(k))):
             residue = counts[key]
             claims = {}
             for step, ratio in ((1, stutter.sr_minus), (-1, stutter.sr_plus)):
                 for parent, _w in neighbours(key, step):
-                    if parent in real:
+                    # a taller rejected parent is a valid claimant too - the chain hands the
+                    # reads one step up rather than stranding them here
+                    if parent in real or histogram.get(parent, 0.0) > histogram[key]:
                         claims[parent] = claims.get(parent, 0.0) + thrown(parent, -step, ratio).get(
                             key, 0.0
                         )

@@ -231,3 +231,32 @@ def test_a_reordered_stutter_header_is_refused_not_misread(tmp_path):
     )
     with pytest.raises(RuntimeError, match="header"):
         StutterModel.from_tsv(path)
+
+
+def test_second_order_stutter_folds_up_the_chain_not_into_the_profile():
+    # 15 throws 1300 onto 14, and 14's reads slip again on re-amplification, so 170 at 13 is
+    # the cascade. before the cascade rule 13 survived pass 1 as an allele and pass 2b even
+    # grew it with a share of 14's residue - a phantom exactly the size of a skewed minor
+    chain = StutterModel({"TEST": LocusStutter(0.13, 0.05, 0.01, 0.0, 9)})
+    molecules = [
+        ("A", "AGATn", "[AGAT]15", 15.0, 10000),
+        ("A", "AGATn", "[AGAT]14", 14.0, 1300),
+        ("A", "AGATn", "[AGAT]13", 13.0, 170),
+    ]
+    alleles = chain.resolve(molecules, "TEST")
+    assert list(alleles) == [("A", "AGATn", "[AGAT]15", 15.0)]
+    assert sum(alleles.values()) == pytest.approx(11470)
+
+
+def test_a_real_co_allele_under_a_stutter_peak_survives_the_cascade():
+    # the cascade explains only the ratio times the stutter peak's height. 800 reads at 13 is
+    # far more than 0.15 x 1300, so it is an allele in its own right
+    chain = StutterModel({"TEST": LocusStutter(0.13, 0.05, 0.01, 0.0, 9)})
+    molecules = [
+        ("A", "AGATn", "[AGAT]15", 15.0, 10000),
+        ("A", "AGATn", "[AGAT]14", 14.0, 1300),
+        ("A", "AGATn", "[AGAT]13", 13.0, 800),
+    ]
+    alleles = chain.resolve(molecules, "TEST")
+    assert alleles[("A", "AGATn", "[AGAT]13", 13.0)] == pytest.approx(800 + 1300 * 40 / 1340)
+    assert sum(alleles.values()) == pytest.approx(12100)
