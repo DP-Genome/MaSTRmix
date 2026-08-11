@@ -18,8 +18,8 @@ import sys
 from collections import defaultdict
 from pathlib import Path
 
-# run as a script from anywhere, so the repo root has to be on the path before mixmastr imports
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+# run as a script from anywhere, so src has to be on the path before mixmastr imports
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
 from mixmastr import loci  # noqa: E402
 from mixmastr.config import Config  # noqa: E402
