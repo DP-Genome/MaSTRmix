@@ -19,6 +19,7 @@ import argparse
 import csv
 import subprocess
 import sys
+import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -48,15 +49,17 @@ def load_spans(db_bed):
     return spans
 
 
-def stream(url, region, fields, bcftools):
+def stream(url, region, fields, bcftools, cache):
     """Per-alt rows of `fields` from one remote range query, [] when the file has no such
     chromosome. Multi-allelic lines are split first so every row carries one alt and its own
-    INFO values."""
+    INFO values. `cache` is where bcftools drops the downloaded .tbi indexes - left to default
+    they land in the working directory and end up committed."""
     fmt = "\\t".join("%" + f for f in fields) + "\\n"
     view = subprocess.run(
         [bcftools, "view", "-r", region, url],
         capture_output=True,
         text=True,
+        cwd=cache,
     )
     if view.returncode != 0:
         if "No such file or directory" in view.stderr:
@@ -106,7 +109,7 @@ def distance(pos, span):
     return pos - (start + 1) if pos <= start else pos - end
 
 
-def fetch_locus(locus, span, bcftools):
+def fetch_locus(locus, span, bcftools, cache):
     chrom, start, end = span
     region = f"{chrom}:{max(1, start + 1 - WINDOW)}-{end + WINDOW}"
     gnomad = snv_rows(
@@ -115,6 +118,7 @@ def fetch_locus(locus, span, bcftools):
             region,
             ("CHROM", "POS", "ID", "REF", "ALT", "FILTER", "INFO/AF"),
             bcftools,
+            cache,
         ),
         span,
         keep_filter="PASS",
@@ -122,7 +126,7 @@ def fetch_locus(locus, span, bcftools):
     kgp_fields = ("CHROM", "POS", "ID", "REF", "ALT", "INFO/AF") + tuple(
         f"INFO/AF_{p}" for p in POPS
     )
-    kgp = snv_rows(stream(KGP.format(chrom=chrom), region, kgp_fields, bcftools), span)
+    kgp = snv_rows(stream(KGP.format(chrom=chrom), region, kgp_fields, bcftools, cache), span)
     print(f"  {locus}: gnomad {len(gnomad)}, 1kgp {len(kgp)}", file=sys.stderr)
     return locus, span, gnomad, kgp
 
@@ -220,10 +224,11 @@ def main():
 
     spans = load_spans(args.db_bed)
     print(f"{len(spans)} loci, window +/-{WINDOW} bp", file=sys.stderr)
-    with ThreadPoolExecutor(max_workers=args.workers) as pool:
+    with tempfile.TemporaryDirectory() as cache, ThreadPoolExecutor(args.workers) as pool:
         results = list(
             pool.map(
-                lambda item: fetch_locus(item[0], item[1], args.bcftools), sorted(spans.items())
+                lambda item: fetch_locus(item[0], item[1], args.bcftools, cache),
+                sorted(spans.items()),
             )
         )
     write_panels(results, args.out)
