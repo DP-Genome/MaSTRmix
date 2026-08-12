@@ -159,7 +159,13 @@ def score_run(run_dir, truths, config, stutter_path):
 
     model = StutterModel.from_tsv(stutter_path, config.stutter_band_sd)
     sample = Sample.from_dir(run_dir, mixture)
-    for locus in [x for x in list(sample.molecules) if not model.is_calibrated(x)]:
+    # the same two filters the run applied before its own fit: uncalibrated loci, and the run's
+    # amplification dropouts. molecules.tsv is written before either, and a dropped locus was
+    # never called, so scoring it would grade calls the profiles do not contain
+    refused = _dropped_loci(run_dir)
+    for locus in [
+        x for x in list(sample.molecules) if x in refused or not model.is_calibrated(x)
+    ]:
         sample.molecules.pop(locus)
         sample.depth.pop(locus, None)
         sample.informative.discard(locus)
@@ -206,6 +212,19 @@ def score_run(run_dir, truths, config, stutter_path):
             }
         )
     return rows
+
+
+def _dropped_loci(run_dir):
+    """Loci this run refused as amplification dropouts, from its own locus_status.tsv."""
+    dropped = set()
+    path = run_dir / "locus_status.tsv"
+    if not path.exists():
+        return dropped
+    for line in path.read_text().splitlines()[1:]:
+        fields = line.split("\t")
+        if len(fields) >= 2 and fields[1] == "amplification_dropout":
+            dropped.add(fields[0])
+    return dropped
 
 
 def _status(genotype, want, method):

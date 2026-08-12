@@ -4,6 +4,7 @@ _in_possibilities re-runs the fit's enumeration through the private dc._* helper
 either passes every package test and only shows when the next scoring run skews, so both are
 pinned here."""
 
+import json
 import sys
 from pathlib import Path
 
@@ -15,7 +16,7 @@ from tests.conftest import default_config
 # the analysis scripts are run as files, not installed, so their dir goes on the path first
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "analysis"))
 
-from score_runs import LengthOnly, _in_possibilities, parse_name  # noqa: E402
+from score_runs import LengthOnly, _in_possibilities, parse_name, score_run  # noqa: E402
 
 
 def build(rows):
@@ -77,3 +78,38 @@ def test_parse_name_returns_none_on_a_name_that_is_not_a_mixture():
     # a stray directory under --runs has to skip, not kill the whole sweep
     for name in ("notes", "C9", "C_T", "C9_T1_extra", "9_1"):
         assert parse_name(name) is None
+
+
+def test_a_dropout_the_run_refused_is_not_scored(tmp_path):
+    # score_run rebuilds the fit from molecules.tsv, which is written before the filters ran,
+    # so it has to honour the run's own dropout record or it grades calls the profiles lack
+    run_dir = tmp_path / "C3_P1"
+    run_dir.mkdir()
+    (run_dir / "run_manifest.json").write_text(
+        json.dumps({"qc": {"phi": 0.75, "n_males": 2, "n_females": 0}})
+    )
+    (run_dir / "molecules.tsv").write_text(
+        "locus\tsnp_haplotype\tstructure_class\tmotif\tCE\tn_reads\n"
+        "AUT0\t.\tAGATn\t[AGAT]15\t15\t375\n"
+        "AUT0\t.\tAGATn\t[AGAT]17\t17\t375\n"
+        "AUT0\t.\tAGATn\t[AGAT]12\t12\t125\n"
+        "AUT0\t.\tAGATn\t[AGAT]14\t14\t125\n"
+        "DROPME\t.\tAGATn\t[AGAT]10\t10\t5\n"
+    )
+    (run_dir / "informative_snps.tsv").write_text("locus\tindex\tpos\trsid\tref\talt\n")
+    (run_dir / "locus_status.tsv").write_text(
+        "locus\tstatus\tdetail\n"
+        "DROPME\tamplification_dropout\tshare 0.00100 vs expected 0.50000\n"
+    )
+    stutter = tmp_path / "stutter.tsv"
+    stutter.write_text(
+        "locus\tsr_minus\tsr_plus\tsd_minus\tsd_plus\tn_obs\n"
+        "AUT0\t0.08\t0.04\t0.0\t0.0\t9\n"
+        "DROPME\t0.08\t0.04\t0.0\t0.0\t9\n"
+    )
+    truths = {
+        "C": {"AUT0": (15.0, 17.0), "DROPME": (10.0, 10.0)},
+        "P": {"AUT0": (12.0, 14.0), "DROPME": (10.0, 10.0)},
+    }
+    rows = score_run(run_dir, truths, default_config(), str(stutter))
+    assert {row["locus"] for row in rows} == {"AUT0"}
