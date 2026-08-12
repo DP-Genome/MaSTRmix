@@ -114,7 +114,9 @@ def _clean_directions(parent_ce, parents):
     the other and keeps the one that nothing else lands in.
     """
     for other in parents:
-        if abs(other - parent_ce) == 2:
+        # rounded like every bin lookup here: 33.2 - 31.2 is 2.0000000000000036 in floats, and
+        # exact equality read that real D21S11 pair as "not two apart"
+        if round(abs(other - parent_ce), 1) == 2.0:
             return (other > parent_ce, other < parent_ce)
     return (True, True)
 
@@ -172,7 +174,7 @@ def _parents(genotype, locus, min_gap):
         return [a]
     if a == b:
         return [a]
-    return [a, b] if abs(a - b) >= min_gap else []
+    return [a, b] if round(abs(a - b), 1) >= min_gap else []
 
 
 def _calibrate_amplification(histograms, barcodes=None):

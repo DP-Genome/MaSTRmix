@@ -5,6 +5,7 @@ import pytest
 
 from mastrmix.sample_analysis.calibrate import (
     _calibrate_amplification,
+    _clean_directions,
     _interquartile_mean,
     _load_profiles,
     _match_barcodes,
@@ -147,3 +148,11 @@ def test_calibrate_builds_both_tables_with_the_iqr_mean(tmp_path):
     # AAA shares across barcodes are [0.02, 0.10, 0.10, 0.10, 0.40]; the IQR mean is 0.10
     assert baseline.shares["AAA"] == pytest.approx(0.10)
     assert baseline.shares["BBB"] == pytest.approx(0.90)
+
+
+def test_a_two_repeat_microvariant_pair_still_shares_a_bin():
+    # 33.2 - 31.2 is 2.0000000000000036 in floats, so exact equality read that real D21S11
+    # pair as clean in both directions and each direction absorbed the other allele's stutter
+    assert _clean_directions(31.2, [33.2]) == (True, False)
+    assert _clean_directions(33.2, [31.2]) == (False, True)
+    assert _clean_directions(6.3, [8.3]) == (True, False)
