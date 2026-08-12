@@ -41,7 +41,13 @@ def axis_table(rows):
     unparsed = Counter()
     for locus, _read_id, contig, ce, structure in rows:
         if not ce:
-            continue  # unmapped, so no length and nothing to put on an axis
+            if not contig or contig == "*":
+                continue  # truly unmapped: no length and no contig to blame
+            # mapped, but the contig name carries no CE token. classify hands these over with
+            # ce="" too, and dropping them here made a broken catalogue look thin instead of
+            # unparsed
+            unparsed[locus] += 1
+            continue
         by_locus_ce[locus][ce] += 1
         motif = motif_from_contig(contig)
         if motif is None:
@@ -51,7 +57,12 @@ def axis_table(rows):
         kinds[locus].add(structure)
 
     table = []
-    for locus in sorted(by_locus_ce):
+    for locus in sorted(set(by_locus_ce) | set(unparsed)):
+        if locus not in by_locus_ce:
+            # every read here sat on a contig the grammar could not read. the locus must still
+            # show up, loudly unparsed, rather than fall out of the report
+            table.append((locus, 0, "", 0, 0, 0.0, 0, 0, "", unparsed[locus]))
+            continue
         counts = by_locus_ce[locus]
         modal_ce, at_modal = counts.most_common(1)[0]
         here = motifs[locus][modal_ce]

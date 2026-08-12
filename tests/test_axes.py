@@ -50,3 +50,19 @@ def test_unmapped_reads_are_not_counted():
     ]
     (row,) = axis_table(rows)
     assert row[1] == 1  # the unmapped read has no length, so it isn't a read at any of them
+
+
+def test_a_mapped_read_on_a_ce_less_contig_is_counted_unparsed_not_dropped():
+    # classify hands over ce="" both for unmapped reads and for contigs with no CE token. only
+    # the first kind is nothing; the second is a catalogue the grammar cannot read, and it has
+    # to surface in the report rather than thin it out
+    rows = [
+        ("VWA", "r1", "WEIRD_NAME", "", "Simple"),
+        ("VWA", "r2", "*", "", "Simple"),
+        ("D1S1656", "r3", "D1S1656_CE12_[TCTA]12", "12", "Simple"),
+    ]
+    table = axis_table(rows)
+    assert [row[0] for row in table] == ["D1S1656", "VWA"]
+    vwa = table[1]
+    assert vwa[1] == 0  # no read carried a length
+    assert vwa[9] == 1  # the mapped CE-less read, counted; the unmapped one stays dropped
