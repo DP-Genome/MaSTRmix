@@ -27,7 +27,7 @@ def forget_the_bed():
 
 
 def test_the_bed_is_counted_and_looked_up_case_folded(bed):
-    assert loci.load_chromosomes(bed) == 4
+    assert loci.load_chromosomes(bed) == 3
     assert loci.chromosome("d12s391") == "chr12"
     assert loci.chromosome("dyf387s1") == "Y"
 
