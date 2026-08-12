@@ -291,8 +291,16 @@ def check_inputs(
     needed = [
         (iso, f"per-locus reads dir not found: {iso}"),
         (bam, f"genome bam not found: {bam}"),
-        (Path(assets), f"assets dir not found: {assets}"),
-        (Path(config_path), f"config file not found: {config_path}"),
+        # the assets and config ship in the repository, not in the wheel, so an installed
+        # mastrmix still needs a checkout as its working directory - say so at the failure
+        (
+            Path(assets),
+            f"assets dir not found: {assets} - run from a checkout, or pass --assets",
+        ),
+        (
+            Path(config_path),
+            f"config file not found: {config_path} - run from a checkout, or pass --config",
+        ),
         (Path(stutter_path), f"stutter table not found: {stutter_path}"),
         (Path(amplification_path), f"amplification table not found: {amplification_path}"),
         # these are opened by flank_snps and classify, several minutes in. checking only the

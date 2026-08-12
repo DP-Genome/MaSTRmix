@@ -16,7 +16,8 @@ rather than population allele frequencies, so no frequency database is needed.
 
 The env installs the package with its console scripts and puts minimap2 and samtools on PATH; the
 pipeline shells out to both. Run everything from a checkout: the assets and the config tables are
-found relative to the working directory.
+found relative to the working directory and do not ship inside the wheel, so an installed
+mastrmix still expects a checkout as its working directory.
 
 ## Dependencies
 

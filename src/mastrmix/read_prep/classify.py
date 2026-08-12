@@ -128,7 +128,11 @@ def _remap(bam, ref, threads, stats):
             pass
         fastq.wait()
 
-        # only now, once the reads are all out, check that nothing failed on the way
+        # only now, once the reads are all out, check that nothing failed on the way. the
+        # feeder speaks first: when it dies, samtools loses its reader and exits on SIGPIPE,
+        # and reporting that exit buried the cause the feeder recorded
+        if stats.get("error"):
+            raise BadInput(f"the read feeder failed on {bam}: {stats['error']}")
         if align.returncode != 0:
             raise BadInput(
                 f"minimap2 failed on {ref} (exit {align.returncode}): {_stderr_text(err_align)}"
@@ -140,8 +144,6 @@ def _remap(bam, ref, threads, stats):
             )
         if stats["truncated"]:
             raise BadInput(f"samtools fastq output ended mid-record on {bam}")
-        if stats.get("error"):
-            raise BadInput(f"the read feeder failed on {bam}: {stats['error']}")
     finally:
         # if we leave early (an exception, or the caller stops consuming) don't strand the
         # processes holding a pipe open

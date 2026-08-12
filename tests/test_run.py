@@ -181,6 +181,8 @@ def test_check_inputs_names_every_missing_file_at_once(tmp_path):
     joined = " ".join(problems)
     for expected in ("per-locus reads dir", "genome bam", "assets dir", "config file"):
         assert expected in joined
+    # the wheel carries no data, so the failure has to say where the data lives
+    assert "run from a checkout" in joined
     assert "panel not found" in joined  # the assets opened mid-run are checked too
 
 
