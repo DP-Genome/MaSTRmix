@@ -13,6 +13,8 @@ input/*
 !input/.gitkeep
 # local development data, never committed
 input/Development_Data/
+# local scratch space, never committed
+untracked/
 # python
 __pycache__/
 *.pyc
