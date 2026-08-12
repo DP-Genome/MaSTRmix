@@ -74,15 +74,24 @@ def run_pipeline(mix, mixture_dir, assets, config, panel=None, loci_dir=None, db
     snp_rows = flank_snps(f"{mixture_dir}/genome.bam", panel, db_bed, config)
     join_rows = join(classify_rows, snp_rows)
     pattern_rows, legend_rows = patterns(join_rows, panel)
-    molecule_rows, informative_rows, ambiguous = phasing(pattern_rows, legend_rows, config)
-    # phasing drops a read it can't pin to one haplotype. record how many and where, so the
-    # loss shows up in locus_status.tsv rather than only in the depth.
+    molecule_rows, informative_rows, ambiguous, discordant = phasing(
+        pattern_rows, legend_rows, config
+    )
+    # phasing drops a read it can't pin to one haplotype, two ways: ambiguous bases fit several
+    # real haplotypes, discordant bases fit none. the second measures miscalls, so the losses
+    # are recorded apart rather than blended into one number.
     for locus, n in sorted(ambiguous.items()):
-        status.append((locus, "ambiguous_reads_dropped", f"{n} reads, flank haplotype not pinned"))
-    if ambiguous:
+        status.append(
+            (locus, "ambiguous_reads_dropped", f"{n} reads, bases fit more than one haplotype")
+        )
+    for locus, n in sorted(discordant.items()):
+        status.append(
+            (locus, "discordant_reads_dropped", f"{n} reads, bases fit no real haplotype")
+        )
+    if ambiguous or discordant:
         print(
-            f"{sum(ambiguous.values())} reads dropped as ambiguous over "
-            f"{len(ambiguous)} loci: {sorted(ambiguous)}"
+            f"{sum(ambiguous.values())} ambiguous and {sum(discordant.values())} discordant "
+            f"reads dropped over {len(set(ambiguous) | set(discordant))} loci"
         )
     return molecule_rows, informative_rows, status, axis_rows
 

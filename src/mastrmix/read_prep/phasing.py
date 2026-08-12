@@ -24,9 +24,10 @@ def phasing(pattern_rows, legend_rows, config):
 
     molecule_rows:    (locus, snp_haplotype, structure_class, motif, CE, n_reads)
     informative_rows: (locus, index, pos, rsid, ref, alt)
-    dropped:          {locus: reads whose flank haplotype stayed ambiguous}
+    ambiguous:        {locus: reads whose bases fit more than one real haplotype}
+    discordant:       {locus: reads whose bases fit none - some base is a miscall}
     """
-    dropped = Counter()
+    ambiguous, discordant = Counter(), Counter()
     reads = defaultdict(list)
     unmapped = defaultdict(list)
     for _read_id, locus, ce, motif_text, _kind, pattern in pattern_rows:
@@ -63,8 +64,11 @@ def phasing(pattern_rows, legend_rows, config):
             belongs = _assign(Counter(observed), config)
             for (ce, klass, allele, _pattern), hap in zip(rows, observed, strict=True):
                 target = belongs[hap]
-                if target is None:
-                    dropped[locus] += 1
+                if target == AMBIGUOUS:
+                    ambiguous[locus] += 1
+                    continue
+                if target == DISCORDANT:
+                    discordant[locus] += 1
                     continue
                 molecules[(target, klass, allele, ce)] += 1
         for (hap, klass, allele, ce), n in molecules.items():
@@ -77,10 +81,16 @@ def phasing(pattern_rows, legend_rows, config):
             molecule_rows.append((locus, ".", klass, allele, ce, n))
 
     molecule_rows.sort(key=lambda r: (r[0], r[1], -r[5]))
-    return molecule_rows, informative_rows, dict(dropped)
+    return molecule_rows, informative_rows, dict(ambiguous), dict(discordant)
 
 
 MISSING = ".-"
+
+# the two ways a read fails assignment. they mean different things - ambiguity is expected
+# wherever the haplotypes agree at the positions a read covers, discordance measures miscalls -
+# so they are counted apart. haplotype strings are bases and dots, so neither word collides.
+AMBIGUOUS = "ambiguous"
+DISCORDANT = "discordant"
 
 
 def _real_haplotypes(counts, config):
@@ -91,11 +101,11 @@ def _real_haplotypes(counts, config):
 
 
 def _assign(counts, config):
-    """observed haplotype -> the real haplotype it belongs to, or None if we cannot say.
+    """observed haplotype -> the real haplotype it belongs to, or which way it failed.
 
     Kept only when the bases the read did see are compatible with exactly one real haplotype.
-    Compatible with several means the evidence doesn't pin it; compatible with none means a base
-    disagrees with every real haplotype, i.e. a miscall. Neither gets assigned.
+    Compatible with several means the evidence doesn't pin it (AMBIGUOUS); compatible with none
+    means a base disagrees with every real haplotype, i.e. a miscall (DISCORDANT).
     """
     real = _real_haplotypes(counts, config)
     if not real:
@@ -106,7 +116,7 @@ def _assign(counts, config):
             out[hap] = hap
             continue
         targets = [h for h in real if _compatible(hap, h)]
-        out[hap] = targets[0] if len(targets) == 1 else None
+        out[hap] = targets[0] if len(targets) == 1 else AMBIGUOUS if targets else DISCORDANT
     return out
 
 
