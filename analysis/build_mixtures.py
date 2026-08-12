@@ -90,8 +90,23 @@ def load_spec(path):
     return mixtures
 
 
+def _locus_names(iso_dir, barcodes):
+    # the union over the sample's barcodes, the way mix() unions over components: a replicate
+    # with zero reads at a locus writes no bam, and reading the list off the first barcode
+    # alone dropped that locus from the pool for everyone
+    names = set()
+    for barcode in barcodes:
+        for p in glob.glob(f"{iso_dir}/*_{barcode}_prepped{ISO_SUFFIX}"):
+            names.add(Path(p).name.split(f"_{barcode}_prepped")[0])
+    return sorted(names)
+
+
 def pool(sample, barcodes, sources, iso_dir, pooled_dir):
-    """Merge one sample's barcodes into a genome bam and a bam per locus. Cached on the genome bam.
+    """Merge one sample's barcodes into a genome bam and a bam per locus.
+
+    Built under a .building name and renamed into place after the last merge, so the cache
+    check on genome.bam can only ever see a finished pool. genome.bam lands before the iso
+    merges, and caching on it directly let an interrupted build pass for a complete one.
 
     The read group is what lets a finished mixture be split back into the people who went into it,
     which is worth having when a result looks strange.
@@ -100,23 +115,23 @@ def pool(sample, barcodes, sources, iso_dir, pooled_dir):
     genome = out / "genome.bam"
     if genome.exists():
         return out
-    out.mkdir(parents=True, exist_ok=True)
+    if out.exists():
+        shutil.rmtree(out)  # a pool without its genome bam is a partial from the old layout
+    building = pooled_dir / f"{sample}.building"
+    if building.exists():
+        shutil.rmtree(building)  # a previous crash left it behind; start clean
+    building.mkdir(parents=True)
 
     parts = [Path(sources) / f"{barcode}_prepped.bam" for barcode in barcodes]
     missing = [str(p) for p in parts if not p.exists()]
     if missing:
         raise SystemExit(f"{sample}: no prepped bam for {missing}")
-    _merge_tagged(parts, genome, sample)
+    _merge_tagged(parts, building / "genome.bam", sample)
 
-    loci = sorted(
-        {
-            Path(p).name.split(f"_{barcodes[0]}_prepped")[0]
-            for p in glob.glob(f"{iso_dir}/*_{barcodes[0]}_prepped{ISO_SUFFIX}")
-        }
-    )
+    loci = _locus_names(iso_dir, barcodes)
     if not loci:
-        raise SystemExit(f"no per-locus bams for {barcodes[0]} in {iso_dir}")
-    (out / "iso").mkdir(exist_ok=True)
+        raise SystemExit(f"no per-locus bams for {sample}'s barcodes in {iso_dir}")
+    (building / "iso").mkdir(exist_ok=True)
     for locus in loci:
         parts = [
             Path(iso_dir) / f"{locus}_{barcode}_prepped{ISO_SUFFIX}"
@@ -124,7 +139,8 @@ def pool(sample, barcodes, sources, iso_dir, pooled_dir):
             if (Path(iso_dir) / f"{locus}_{barcode}_prepped{ISO_SUFFIX}").exists()
         ]
         if parts:
-            _merge_tagged(parts, out / "iso" / f"{locus}.bam", sample)
+            _merge_tagged(parts, building / "iso" / f"{locus}.bam", sample)
+    building.rename(out)
     print(
         f"  pooled {sample}: {len(barcodes)} barcodes, {len(loci)} loci, {read_count(genome)} reads"
     )

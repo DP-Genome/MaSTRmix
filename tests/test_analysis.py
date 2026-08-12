@@ -8,6 +8,8 @@ import json
 import sys
 from pathlib import Path
 
+import pytest
+
 from mastrmix.deconvolution import deconvolve as dc
 from mastrmix.io import Sample
 from mastrmix.sample_analysis.stutter import LocusStutter, StutterModel
@@ -16,6 +18,7 @@ from tests.conftest import default_config
 # the analysis scripts are run as files, not installed, so their dir goes on the path first
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "analysis"))
 
+import build_mixtures as bm  # noqa: E402
 from score_runs import LengthOnly, _in_possibilities, parse_name, score_run  # noqa: E402
 
 
@@ -112,3 +115,60 @@ def test_a_dropout_the_run_refused_is_not_scored(tmp_path):
     }
     rows = score_run(run_dir, truths, default_config(), str(stutter))
     assert {row["locus"] for row in rows} == {"AUT0"}
+
+
+def _fake_merge(parts, target, sample):
+    Path(target).parent.mkdir(parents=True, exist_ok=True)
+    Path(target).write_bytes(b"")
+
+
+def _pool_fixtures(tmp_path, iso_files):
+    iso = tmp_path / "iso"
+    iso.mkdir()
+    src = tmp_path / "src"
+    src.mkdir()
+    for barcode in ("10", "11"):
+        (src / f"{barcode}_prepped.bam").write_bytes(b"")
+    for locus, barcode in iso_files:
+        (iso / f"{locus}_{barcode}_prepped{bm.ISO_SUFFIX}").write_bytes(b"")
+    return src, iso
+
+
+def test_an_interrupted_pool_is_not_cached_as_finished(tmp_path, monkeypatch):
+    # genome.bam lands before the iso merges, so caching on it directly passed a truncated
+    # pool off as complete and every later mixture quietly built from it
+    src, iso = _pool_fixtures(tmp_path, [("AUT0", "10"), ("AUT0", "11"), ("VWA", "10")])
+    monkeypatch.setattr(bm, "read_count", lambda bam: 0)
+    calls = []
+
+    def dying_merge(parts, target, sample):
+        calls.append(target)
+        if len(calls) == 2:  # the first iso merge
+            raise RuntimeError("interrupted")
+        _fake_merge(parts, target, sample)
+
+    monkeypatch.setattr(bm, "_merge_tagged", dying_merge)
+    with pytest.raises(RuntimeError):
+        bm.pool("C", ["10", "11"], src, str(iso), tmp_path / "pooled")
+    assert not (tmp_path / "pooled" / "C").exists()
+
+    monkeypatch.setattr(bm, "_merge_tagged", _fake_merge)
+    out = bm.pool("C", ["10", "11"], src, str(iso), tmp_path / "pooled")
+    assert (out / "genome.bam").exists()
+    assert (out / "iso" / "VWA.bam").exists()
+
+
+def test_the_pool_loci_are_the_union_over_barcodes(tmp_path, monkeypatch):
+    # a replicate with zero reads at a locus writes no bam; the locus still pools from the
+    # barcodes that have it, the way mix() already unions over components
+    src, iso = _pool_fixtures(
+        tmp_path, [("AUT0", "11"), ("VWA", "10"), ("VWA", "11"), ("DYS391", "10")]
+    )
+    monkeypatch.setattr(bm, "read_count", lambda bam: 0)
+    monkeypatch.setattr(bm, "_merge_tagged", _fake_merge)
+    out = bm.pool("C", ["10", "11"], src, str(iso), tmp_path / "pooled")
+    assert sorted(p.name for p in (out / "iso").iterdir()) == [
+        "AUT0.bam",
+        "DYS391.bam",
+        "VWA.bam",
+    ]
