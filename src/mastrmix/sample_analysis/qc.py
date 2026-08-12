@@ -124,11 +124,19 @@ def qc(sample, model, config, amelogenin=None):
     n_contributors = max(math.ceil(autosomal_alleles / 2), n_males)
 
     # sex: two distinct Y alleles are two men, so there's no room for a female; only when the Y
-    # can't prove a second male (<= 1 Y allele) does amelogenin get to flag one
-    female = False
+    # can't prove a second male (<= 1 Y allele) does amelogenin get to speak. it speaks both
+    # ways: a share under the cutoff flags a woman, and a male-saturated share assigns the
+    # unexplained contributor as male - two men on one paternal line share their whole Y
+    # haplotype, and the old female default called them a man and a woman. with no dosage at
+    # all the surplus still defaults female.
+    female = all_male = False
     if n_males < 2 and amelogenin and sum(amelogenin):
         female = _male_fraction(amelogenin) < config.female_cutoff
-    n_females = max(n_contributors - n_males, 1 if female else 0)
+        all_male = not female
+    if all_male:
+        n_males, n_females = max(n_contributors, n_males), 0
+    else:
+        n_females = max(n_contributors - n_males, 1 if female else 0)
     # a female amelogenin can flag one that the allele counts did not imply, and then the three
     # numbers contradict each other: 1 contributor, 1 male, 1 female went into the manifest and
     # the run was called single-source. nobody is fewer people than the people counted.

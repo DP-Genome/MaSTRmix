@@ -237,3 +237,22 @@ def test_a_malformed_amelogenin_bed_warns_and_drops_the_sex_check(tmp_path, caps
     r = qc_from_bam(sample, model, default_config(), tmp_path / "absent.bam", bed)
     assert "carrying on without the sex check" in capsys.readouterr().err
     assert r.n_contributors == 2
+
+
+def test_two_men_sharing_a_y_haplotype_are_not_a_man_and_a_woman():
+    # father and son carry the same Y haplotype, so the Y count sees one man. the dosage says
+    # all male, and it vetoes the female default rather than only ever adding women
+    loci_map = {}
+    loci_map.update(repeat("DYS", 6, [(10, 1000)]))
+    loci_map.update(repeat("AUT", 3, [(10, 300), (13, 300), (16, 300), (19, 300)]))
+    r = run(loci_map, amelogenin=(1000, 1000))
+    assert (r.n_contributors, r.n_males, r.n_females) == (2, 2, 0)
+
+
+def test_with_no_dosage_the_unexplained_contributor_still_defaults_female():
+    # pins the fallback: with no amelogenin nothing can argue male, so the surplus stays female
+    loci_map = {}
+    loci_map.update(repeat("DYS", 6, [(10, 1000)]))
+    loci_map.update(repeat("AUT", 3, [(10, 300), (13, 300), (16, 300), (19, 300)]))
+    r = run(loci_map)
+    assert (r.n_contributors, r.n_males, r.n_females) == (2, 1, 1)
