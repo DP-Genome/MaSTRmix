@@ -42,6 +42,7 @@ EXIT_BAD_INPUT = 1
 EXIT_NO_DATA = 2
 EXIT_SINGLE_SOURCE = 3
 EXIT_UNSUPPORTED = 4
+EXIT_NO_RATIO = 5
 
 
 class _ArgumentParser(argparse.ArgumentParser):
@@ -491,14 +492,24 @@ def main():
         f"\ncontributors {result.n_contributors}  ({result.n_males} male, {result.n_females} female)"
     )
     if result.phi is None:
-        # qc could not settle on a ratio (single source, too many people, etc.).
-        # this tool splits two people and only two. say which side of that the sample fell on,
-        # in the same words either way, so a reader does not have to know what "single-source"
-        # or "unsupported" mean.
-        if result.n_contributors > 2:
-            print(f"more than 2 profiles detected ({result.n_contributors})")
+        # qc could not settle on a ratio. there are four ways here, and each gets its own
+        # message, status row and exit code - phi can be None with two real contributors, and
+        # calling that "less than 2 profiles" put a true two-person sample under the wrong exit
+        n = result.n_contributors
+        if n > 2:
+            message, label = f"more than 2 profiles detected ({n})", "more_than_2_profiles"
+            detail, code = f"{n} contributors detected", EXIT_UNSUPPORTED
+        elif n == 2:
+            message, label = "2 profiles detected but no usable mixture ratio", "no_usable_ratio"
+            detail = "2 contributors, every ratio estimator returned nothing"
+            code = EXIT_NO_RATIO
+        elif n == 1:
+            message, label = "less than 2 profiles detected (1)", "less_than_2_profiles"
+            detail, code = "1 contributors detected", EXIT_SINGLE_SOURCE
         else:
-            print(f"less than 2 profiles detected ({result.n_contributors})")
+            message, label = "no contributors detected", "no_data"
+            detail, code = "0 contributors detected", EXIT_NO_DATA
+        print(message)
         # every documented output gets written empty, with the same headers a successful run
         # uses, rather than leaving the directory half-populated. a reader finding no
         # minor_profile.tsv cannot tell a refused run from a crashed one, and a stale
@@ -508,13 +519,10 @@ def main():
         write_profile(out_dir / "minor_profile.tsv", {}, {}, {})
         write_possibilities(out_dir / "possibilities.tsv", {})
         write_assignments(out_dir / "assignments.tsv", {}, {}, {})
-        detected = "more" if result.n_contributors > 2 else "less"
-        status.append(
-            ("-", f"{detected}_than_2_profiles", f"{result.n_contributors} contributors detected")
-        )
+        status.append(("-", label, detail))
         write_locus_status(out_dir / "locus_status.tsv", status)
         write_manifest(out_dir / "run_manifest.json", args, config, result, inputs, counts)
-        return EXIT_SINGLE_SOURCE if result.n_contributors == 1 else EXIT_UNSUPPORTED
+        return code
     print(
         f"mixture ratio  major {result.phi:.2f} : minor {1 - result.phi:.2f}  [{result.ratio_source}]"
     )

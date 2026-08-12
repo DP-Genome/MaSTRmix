@@ -45,7 +45,8 @@ Then deconvolve a mixture:
 The run writes `major_profile.tsv` and `minor_profile.tsv` under `<out>/<mix>/`, alongside the
 supporting tables (peeled molecules, unresolved possibilities, per-locus status) and a
 `run_manifest.json` recording versions, options and input hashes. Exit codes: 0 profiles written,
-1 bad input, 2 no data, 3 fewer than two contributors, 4 more than two.
+1 bad input, 2 no data, 3 fewer than two contributors, 4 more than two, 5 two contributors but
+no usable mixture ratio.
 
 ## Tests
 

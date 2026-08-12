@@ -12,6 +12,7 @@ from mastrmix.run import (
     DEFAULT_PANEL,
     EXIT_BAD_INPUT,
     EXIT_NO_DATA,
+    EXIT_NO_RATIO,
     EXIT_OK,
     EXIT_SINGLE_SOURCE,
     EXIT_UNSUPPORTED,
@@ -413,3 +414,24 @@ def test_a_missing_tool_or_bad_asset_exits_bad_input_not_no_data(tmp_path, monke
     code = main_with(argv)
     assert code == EXIT_BAD_INPUT
     assert "bad input" in capsys.readouterr().err
+
+
+def test_two_contributors_with_no_ratio_get_their_own_verdict(tmp_path, monkeypatch, capsys):
+    # phi can be None with two real contributors - that is not "less than 2 profiles"
+    argv, out = pipeline_layout(tmp_path)
+    stub_pipeline(monkeypatch, SampleQC(2, 1, 1, None, (0.0, 0.0), "none", None, None, None))
+    code = main_with(argv)
+    assert code == EXIT_NO_RATIO
+    assert "no usable mixture ratio" in capsys.readouterr().out
+    assert "-\tno_usable_ratio\t2 contributors, every ratio estimator returned nothing" in read(
+        out / "locus_status.tsv"
+    )
+    assert (out / "assignments.tsv").exists()
+
+
+def test_zero_contributors_is_no_data_not_unsupported(tmp_path, monkeypatch):
+    argv, out = pipeline_layout(tmp_path)
+    stub_pipeline(monkeypatch, SampleQC(0, 0, 0, None, (0.0, 0.0), "none", None, None, None))
+    code = main_with(argv)
+    assert code == EXIT_NO_DATA
+    assert "-\tno_data\t0 contributors detected" in read(out / "locus_status.tsv")
