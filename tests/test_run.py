@@ -435,3 +435,26 @@ def test_zero_contributors_is_no_data_not_unsupported(tmp_path, monkeypatch):
     code = main_with(argv)
     assert code == EXIT_NO_DATA
     assert "-\tno_data\t0 contributors detected" in read(out / "locus_status.tsv")
+
+
+def test_the_dropout_row_reproduces_the_decisions_denominator(tmp_path, monkeypatch):
+    # dropouts() divides by the baseline-known loci only, so the audit row has to divide by the
+    # same total - over every locus, the recorded share cannot reproduce the drop decision
+    argv, out = pipeline_layout(tmp_path)
+    molecules = list(TWO_PERSON_MOLECULES) + [
+        ("MYSTERY", ".", "AGATn", "[AGAT]10", 10.0, 1000.0),
+        ("DROPME", ".", "AGATn", "[AGAT]11", 11.0, 10.0),
+    ]
+    monkeypatch.setattr("mastrmix.run.run_pipeline", lambda *a, **k: (molecules, [], [], []))
+    monkeypatch.setattr(
+        "mastrmix.run.qc_from_bam",
+        lambda *a, **k: SampleQC(2, 2, 0, 0.75, (0.7, 0.8), "Y", 0.75, None, 0.74),
+    )
+    amp = tmp_path / "amp.tsv"
+    amp.write_text("locus\texpected_share\nAUT0\t0.5\nDROPME\t0.5\n")
+    code = main_with(argv)
+    assert code == EXIT_OK
+    # the known-loci total is 1000 + 10, so the decision saw 10/1010, not 10/2010
+    assert "DROPME\tamplification_dropout\tshare 0.00990 vs expected 0.50000" in read(
+        out / "locus_status.tsv"
+    )

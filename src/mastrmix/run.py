@@ -453,9 +453,12 @@ def main():
     dropped = baseline.dropouts(sample, config.min_amplification)
     if dropped:
         print(f"{len(dropped)} loci removed as amplification dropouts: {sorted(dropped)}")
-        # taken once: the loop pops each locus's depth as it goes, so recomputing it inside made
-        # every row divide by a smaller total than the decision used
-        total = max(sum(sample.depth.values()), 1)
+        # the same denominator dropouts() decided with - depth over the loci the baseline knows,
+        # taken once before the pops. dividing by every locus wrote a smaller share than the
+        # decision used whenever the sample carried loci the calibration never measured
+        total = max(
+            sum(depth for locus, depth in sample.depth.items() if locus in baseline.shares), 1
+        )
         for locus in sorted(dropped):
             share = sample.depth.get(locus, 0) / total
             status.append(
