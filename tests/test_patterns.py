@@ -4,7 +4,7 @@ from mastrmix import motif
 from mastrmix.read_prep.patterns import ANNOTATION, PREFIX, patterns
 from tests.conftest import ROOT
 
-PANEL = ROOT / "assets/panels/final_panel_hg38.tsv"
+PANEL = ROOT / "assets/panels/grand_panel_hg38.tsv"
 
 
 def row(read_id, locus, ce, contig, snps, structure="Simple"):

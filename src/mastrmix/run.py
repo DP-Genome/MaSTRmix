@@ -27,7 +27,7 @@ from mastrmix.sample_analysis.stutter import StutterModel
 
 # where the assets sit under --assets. named so a different panel or catalogue can be pointed at
 # without renaming files on disk, which was the only way before.
-DEFAULT_PANEL = "panels/final_panel_hg38.tsv"
+DEFAULT_PANEL = "panels/grand_panel_hg38.tsv"
 DEFAULT_LOCI = "database/loci"
 DEFAULT_BED = "database/DB.bed"
 DEFAULT_AMELOGENIN = "database/amelogenin.bed"
