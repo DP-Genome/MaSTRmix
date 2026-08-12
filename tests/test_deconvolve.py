@@ -102,7 +102,7 @@ def test_possibilities_lists_a_minor_tie():
     assert major["AUT0"] == [15.0, 15.0]
     assert major_method["AUT0"] == "resolved"  # the major is clear
     assert minor_method["AUT0"] == "unresolved"  # the minor is the near-tie
-    rows = possibilities(sample, model, default_config(), 0.75, major)
+    rows = possibilities(sample, model, default_config(), 0.75)
     reasons = {genotype: reason for who, genotype, reason in rows.get("AUT0", []) if who == "minor"}
     assert reasons.get((13.0, 13.0)) == "homozygous minor"
     assert reasons.get((13.0, 15.0)) == "heterozygous, one allele under major"  # 15 is the major's
@@ -151,12 +151,12 @@ def test_the_not_applicable_status_is_never_reached():
     # never as its own status; _ploidy_options carries the why
     sample, model = build({"DYS391": [(".", "AGATn", "[AGAT]11", 11, 1000)]})
     config = default_config()
-    major, _minor, major_method, minor_method = deconvolve(
+    _major, _minor, major_method, minor_method = deconvolve(
         sample, model, config, 0.75, n_males=1, n_females=1
     )
     assert major_method["DYS391"] == "unresolved"
     assert minor_method["DYS391"] == "unresolved"
-    rows = possibilities(sample, model, config, 0.75, major, n_males=1, n_females=1)["DYS391"]
+    rows = possibilities(sample, model, config, 0.75, n_males=1, n_females=1)["DYS391"]
     assert ("major", (), "no chromosome at this locus") in rows
     assert ("minor", (), "no chromosome at this locus") in rows
     assert ("major", (11.0,), "haploid") in rows  # the tied real alternative
@@ -205,9 +205,8 @@ def test_possibilities_and_assignments_cover_the_three_output_files():
         {"AUT0": [(".", "AGATn", "[AGAT]15", 15, 812), (".", "AGATn", "[AGAT]13", 13, 188)]}
     )
     config = default_config()
-    major, _minor, _mm, _nm = deconvolve(sample, model, config, 0.75)
 
-    rows = possibilities(sample, model, config, 0.75, major)
+    rows = possibilities(sample, model, config, 0.75)
     assert [who for who, _g, _r in rows["AUT0"]].count("minor") > 1  # the near-tie is listed
 
     assigned = assignments(sample, model, config, 0.75)

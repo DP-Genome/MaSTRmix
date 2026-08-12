@@ -1,4 +1,4 @@
-"""classify has to fail loudly - a run that classified nothing used to finish and exit 0.
+"""classify has to fail loudly - the history is in classify's docstring.
 
 The SAM reading is tested by handing _classify_locus the lines directly. None of what it decides
 (which records to skip, where the CE comes from, what an unmapped read becomes) needs an aligner
@@ -65,8 +65,6 @@ def iso_with(tmp_path, *loci_names, mix="C1_P3"):
 
 
 def test_no_matching_bams_raises_instead_of_producing_an_empty_run(tmp_path, aligner_on_path):
-    # when the glob matched nothing we got rows=[] and skipped=[], so no warning either, and
-    # then a clean exit
     (tmp_path / "iso").mkdir()
     with pytest.raises(RuntimeError, match="no per-locus reads found"):
         classify(str(tmp_path / "iso"), str(tmp_path), "C1_P3", Config())
@@ -103,8 +101,7 @@ def test_a_locus_with_no_reference_is_skipped_with_a_reason(tmp_path, aligner_on
 
 
 def test_duplicate_reads_are_dropped_before_the_aligner():
-    # the iso bams carry every read twice, and dropping the copy after minimap2 had aligned it
-    # meant half the work was for nothing
+    # why before and not after is in _feed_unique's docstring
     sink, stats = FakeSink(), {"unique": 0, "duplicate": 0, "truncated": 0}
     _feed_unique(fastq("r1", "r2", "r1", "r3", "r2"), sink, stats)
     assert stats == {"unique": 3, "duplicate": 2, "truncated": 0}
@@ -214,8 +211,7 @@ class ExplodingSink:
 
 
 def test_a_feeder_failure_is_recorded_rather_than_lost_on_the_thread():
-    # _feed_unique runs on a thread, so anything it raises disappears: the thread dies, the
-    # caller sees a short stream and the locus is reported classified with whatever got through
+    # why recording matters is on _feed_unique's BaseException handler
     sink, stats = ExplodingSink(), {"unique": 0, "duplicate": 0, "truncated": 0}
     _feed_unique(fastq("r1", "r2", "r3"), sink, stats)
     assert "no space left" in stats["error"]

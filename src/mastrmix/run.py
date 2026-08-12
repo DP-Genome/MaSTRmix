@@ -44,6 +44,14 @@ EXIT_SINGLE_SOURCE = 3
 EXIT_UNSUPPORTED = 4
 
 
+class _ArgumentParser(argparse.ArgumentParser):
+    # argparse exits 2 on a usage error, which reads as EXIT_NO_DATA to a batch harness - a
+    # mistyped command line must not pass for a sample that produced nothing
+    def error(self, message):
+        self.print_usage(sys.stderr)
+        self.exit(EXIT_BAD_INPUT, f"{self.prog}: error: {message}\n")
+
+
 def run_pipeline(mix, mixture_dir, assets, config, panel=None, loci_dir=None, db_bed=None):
     """Chain the five read_prep steps for one mixture and hand back (molecule_rows,
     informative_rows, locus_status, axis_rows).
@@ -225,7 +233,8 @@ def write_manifest(path, args, config, qc_result, inputs, counts):
         # describes a different run from the one that happened
         "options": {
             "allow_uncalibrated": bool(args.allow_uncalibrated),
-            "loci_dir": str(args.loci_dir or ""),
+            "assets": str(args.assets),
+            "loci_dir": str(args.loci_dir or f"{args.assets}/{DEFAULT_LOCI}"),
             "mixtures": str(args.mixtures),
             "out": str(args.out),
         },
@@ -313,9 +322,7 @@ def drop_uncalibrated(sample, model, status, allow):
 
 
 def main():
-    parser = argparse.ArgumentParser(
-        prog="mastrmix", description="STR mixture pipeline for one sample"
-    )
+    parser = _ArgumentParser(prog="mastrmix", description="STR mixture pipeline for one sample")
     parser.add_argument("mixture", help="mixture name, e.g. C1_P3")
     parser.add_argument(
         "--mixtures",
@@ -548,10 +555,10 @@ def main():
     write_locus_status(out_dir / "locus_status.tsv", status)
     write_manifest(out_dir / "run_manifest.json", args, config, result, inputs, counts)
 
-    unresolved_major = sum(1 for m in major_method.values() if m == "unresolved")
-    unresolved_minor = sum(1 for m in minor_method.values() if m == "unresolved")
     print(f"\nprofiles -> {out_dir}/major_profile.tsv, minor_profile.tsv")
-    print(f"unresolved calls: {unresolved_major} major, {unresolved_minor} minor")
+    print(
+        f"unresolved calls: {counts['unresolved_major']} major, {counts['unresolved_minor']} minor"
+    )
     print(f"{len(alternatives)} loci with alternatives -> possibilities.tsv")
     print(f"per-allele molecule identities -> {out_dir}/assignments.tsv")
     print("per-locus status -> locus_status.tsv, provenance -> run_manifest.json")

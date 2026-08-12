@@ -12,8 +12,10 @@ from collections import defaultdict
 # (_+14T>A, _+3AAAG>-, _-103.1->G, _-4C_A) or inline in brackets ([38T>C]). all of them start
 # with a signed offset or contain a ">", and none of them is part of the repeat structure.
 # leaving them on made the motif unparseable, so those reads lost their structure entirely.
+# the trailing form stops at a bracketed block, so a name with blocks after an annotation fails
+# the parse instead of silently losing them.
 PREFIX = re.compile(r"^[^_]+_CE[0-9.]+_")
-ANNOTATION = re.compile(r"\[[^\]]*>[^\]]*\]|_[+-]\d.*$")
+ANNOTATION = re.compile(r"\[[^\]]*>[^\]]*\]|_[+-]\d[^\[\]]*$")
 
 
 def patterns(join_rows, panel_path):
@@ -45,27 +47,33 @@ def patterns(join_rows, panel_path):
     legend_rows = []
     for locus in sorted(order):
         for index, pos in enumerate(order[locus]):
-            rsid, ref, alt = meta.get(pos, (".", ".", "."))
+            rsid, ref, alt = meta.get((locus.upper(), pos), (".", ".", "."))
             legend_rows.append((locus, index, pos, rsid, ref, alt))
 
     return pattern_rows, legend_rows
 
 
 def _load_panel_meta(panel_path):
-    """pos -> (rsid, ref, alt), with every alt at a site rather than only the first.
+    """(locus, pos) -> (rsid, ref, alt), with every rsid and alt at a site rather than only the
+    first.
 
     1369 positions in the shipped panel are multi-allelic: same chromosome, same position, same
     ref, two alts. Keeping the first meant informative_snps.tsv named one of them and a reader
-    comparing a base against that column would call the other a miscall.
+    comparing a base against that column would call the other a miscall; at the 120 sites whose
+    rows disagree on the rsid it also hung the second alt on the first row's name.
     """
-    rsids, refs, alts = {}, {}, defaultdict(list)
+    rsids, refs, alts = defaultdict(list), {}, defaultdict(list)
     with open(panel_path) as handle:
         col = {name: i for i, name in enumerate(handle.readline().rstrip("\n").split("\t"))}
         for line in handle:
             f = line.rstrip("\n").split("\t")
-            pos = int(f[col["pos_hg38"]])
-            rsids.setdefault(pos, f[col["rsid"]])
-            refs.setdefault(pos, f[col["ref"]])
-            if f[col["alt"]] not in alts[pos]:
-                alts[pos].append(f[col["alt"]])
-    return {pos: (rsids[pos], refs[pos], ",".join(alts[pos])) for pos in rsids}
+            # a genome-wide panel can repeat a raw position on another chromosome, so the
+            # position alone is not a key. upper() because the panel and the per-locus bams
+            # need not agree on case - the same fold join uses
+            key = (f[col["locus"]].upper(), int(f[col["pos_hg38"]]))
+            if f[col["rsid"]] not in rsids[key]:
+                rsids[key].append(f[col["rsid"]])
+            refs.setdefault(key, f[col["ref"]])
+            if f[col["alt"]] not in alts[key]:
+                alts[key].append(f[col["alt"]])
+    return {key: (",".join(rsids[key]), refs[key], ",".join(alts[key])) for key in refs}

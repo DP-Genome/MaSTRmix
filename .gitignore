@@ -7,7 +7,6 @@ output/*
 !output/.gitkeep
 # local development runs, never committed
 output/Development_Data/
-runs/
 # mixtures are gigabytes of reads, rebuilt by analysis/build_mixtures.py
 input/*
 !input/.gitkeep
@@ -21,9 +20,9 @@ __pycache__/
 *.egg-info/
 build/
 dist/
+.coverage
 # os
 .DS_Store
-.coverage
 
 # figures are rebuilt by analysis/, not committed until they are right
 analysis/figures/out/

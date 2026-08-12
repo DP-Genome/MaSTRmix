@@ -75,8 +75,7 @@ def test_amelogenin_adds_a_female_the_allele_counts_missed():
     assert run(loci, amelogenin=None).n_females == 0
     r = run(loci, amelogenin=(1000, 300))
     assert r.n_females == 1
-    # and the counts have to agree with each other: 1 contributor with a male and a female in it
-    # was going into the manifest before
+    # and the counts have to agree with each other - the comment in qc() has the contradiction
     assert r.n_contributors == r.n_males + r.n_females
 
 
@@ -103,8 +102,8 @@ def test_balanced_mixture_flagged():
 
 def test_informative_priority_uses_the_flank_snp_ratio():
     # with ratio_priority = "informative" a shared length that splits 70/30 by flank SNP drives
-    # phi, and the Y ratio is skipped entirely. two informative loci, because a median of one is
-    # that one observation and the estimator refuses it
+    # phi, and the Y ratio is skipped entirely. two informative loci, because _informative_ratio
+    # refuses fewer - its comment has the reason
     four = [(10, 300), (13, 300), (16, 300), (19, 300)]
     names = ["AUT0", "AUT1", "INF0", "INF1"]
     model = StutterModel({n: LocusStutter(0.08, 0.04, 0.0, 0.0, 9) for n in names})

@@ -96,8 +96,7 @@ def test_matching_drops_the_barcode_of_a_held_out_person():
 
 
 def test_amplification_follows_the_same_hold_out_as_the_stutter(tmp_path):
-    # holding a person out of the stutter while still reading their libraries here would leave
-    # the calibration partly measured on the very people being scored
+    # _calibrate_amplification's docstring has the reason the two tables share the hold-out
     histograms = {
         ("bc1", "VWA"): {16.0: 100.0},
         ("bc1", "TH01"): {9.0: 100.0},

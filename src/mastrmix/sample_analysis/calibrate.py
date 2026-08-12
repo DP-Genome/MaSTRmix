@@ -51,8 +51,8 @@ def calibrate(
     than declared, so main prints it.
 
     `samples` restricts which reference profiles are used. Left alone it uses every profile in the
-    truth dir. Naming a subset is how you calibrate on people who are not in the mixture you then
-    score, which is the only way to find out whether the numbers transfer.
+    truth dir. Naming a subset holds the others out of both tables; _calibrate_amplification
+    says why they move together.
     """
     # load the read-count histograms once and hand them to both calibrations
     histograms = _load_histograms(single_source_path)
@@ -222,8 +222,7 @@ def _load_profiles(truth_dir, samples=None):
     """{sample: {LOCUS: [a1, a2]}} for every per-sample profile beside the combined one.
 
     `samples` keeps only the named ones. A barcode is matched to a profile by agreement, so
-    dropping a profile here drops that person's barcodes from the calibration too - naming a
-    subset is all it takes to hold the rest out.
+    dropping a profile here drops that person's barcodes from the calibration too.
     """
     wanted = set(samples) if samples else None
     profiles = {}
@@ -264,15 +263,18 @@ def _match_barcodes(histograms, profiles):
                 scored[sample] += 1
                 if profile[locus.upper()] == called:
                     scores[sample] += 1
-        if not scores:
-            continue  # no profiles to match against, so nothing can be said about this barcode
         best = max(scores, key=scores.get)
         rivals = [scores[s] for s in scores if s != best]
-        # how many autosomal loci this barcode produced at all. the profile has to cover a decent
-        # share of them, or a profile naming one locus matches on one agreement. relative rather
-        # than an absolute count, so nothing here assumes how big a panel is.
+        # how many autosomal, non-excluded loci this barcode produced - the loci the scoring
+        # loop walks. the profile has to cover a decent share of them, or a profile naming one
+        # locus matches on one agreement. relative rather than an absolute count, so nothing
+        # here assumes how big a panel is.
         available = len(
-            {locus for (b, locus) in histograms if b == barcode and loci.is_autosomal(locus)}
+            {
+                locus
+                for (b, locus) in histograms
+                if b == barcode and loci.is_autosomal(locus) and not loci.is_excluded(locus)
+            }
         )
         # judged on the loci both cover, not on the whole panel: counting every panel locus meant
         # a profile missing a fifth of it could never clear the bar, and both tables came out

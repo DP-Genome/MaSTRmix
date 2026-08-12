@@ -1,10 +1,9 @@
 """cluster reads into (SNP haplotype, structure class, motif, CE) molecules per locus, and pick the
 informative SNPs.
 
-the SNP haplotype and the block pattern are stutter-invariant - stutter changes a block's count,
-not the pattern - so within one (haplotype, class) branch the spread is the allele plus its own
-stutter. the block counts ride along as the atom identity, which is what tells two people apart
-at the same length. only the informative SNPs go into the haplotype.
+the SNP haplotype and the block pattern are stutter-invariant, so within one (haplotype, class)
+branch the spread is the allele plus its own stutter - motif.py explains the two keys. only the
+informative SNPs go into the haplotype.
 
 a position a read doesn't have - "." not covered, "-" a deletion - is missing, not a value. it
 used to go into the string as a character, so a read that agreed with every base it did see
@@ -31,8 +30,8 @@ def phasing(pattern_rows, legend_rows, config):
     reads = defaultdict(list)
     unmapped = defaultdict(list)
     for _read_id, locus, ce, motif_text, _kind, pattern in pattern_rows:
-        # the block pattern branches the peel, the block counts are the atom identity. the
-        # catalogue's STRUCTURE_TYPE label used to stand in for both and could do neither.
+        # one parse, two keys (motif.py says why). the catalogue's STRUCTURE_TYPE label used to
+        # stand in for both and could do neither.
         blocks = motif.parse(motif_text)
         klass = motif.structure_class(blocks) if blocks else motif.UNKNOWN
         allele = motif.allele(blocks) if blocks else motif.UNKNOWN

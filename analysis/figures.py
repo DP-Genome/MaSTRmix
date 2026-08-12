@@ -82,8 +82,8 @@ def load(path):
     calls = calls[calls["ratio"].isin(RATIOS)].copy()
     calls["outcome"] = calls.apply(outcome, axis=1)
     calls["panel"] = calls["chromosome"].map(lambda c: "Y" if c == "chrY" else "autosomal")
-    # a locus where both men carry the same allele is called right whatever the fit does, so the
-    # Y panel needs this on hand to be read honestly. 44 percent of Y loci, against 6 autosomal
+    # marks the pairs the docstring's Y caveat describes; the same happens at 6 percent of
+    # autosomal mixture-locus pairs
     pairs = calls.pivot_table(
         index=["mixture", "locus"], columns="contributor", values="truth", aggfunc="first"
     )
@@ -283,9 +283,8 @@ def main():
     out_dir.mkdir(parents=True, exist_ok=True)
     # clear first: a run that now misses nothing would otherwise leave the previous run's table
     # sitting there looking current
-    for pattern in ("missed_*.tsv", "truth_lost_*.tsv"):
-        for stale in out_dir.glob(pattern):
-            stale.unlink()
+    for stale in out_dir.glob("truth_lost_*.tsv"):
+        stale.unlink()
 
     for who in ("major", "minor"):
         tables = {name: counts(calls, who, name) for name in ("autosomal", "Y")}

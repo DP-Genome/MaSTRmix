@@ -23,8 +23,8 @@ jobs:
           cache: pip
           cache-dependency-path: pyproject.toml
       - run: pip install -e ".[dev]"
-      - run: ruff check src tests
-      - run: ruff format --check src tests
+      - run: ruff check src tests analysis
+      - run: ruff format --check src tests analysis
       # the runner has no samtools or minimap2, which is deliberate: the suite has to stand on
       # its own. classify checks for both before doing anything, so a test that reaches it has
       # to say they are there rather than rely on the machine.

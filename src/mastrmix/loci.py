@@ -16,20 +16,13 @@ Y_PREFIXES = ("DYS", "YGATA")
 SEX_MARKERS = {"AMEL", "AMELOGENIN"}
 
 # loci to leave out entirely. DYS385 is multicopy, so its two peaks are not two alleles and the
-# whole model is wrong there. exclude() replaces this for a different panel.
+# whole model is wrong there. a different panel with different multicopy markers edits this set.
 EXCLUDE = {"DYS385"}
 
 
 def is_excluded(locus):
     # every other locus comparison folds case, and DB.bed spells some markers differently again
     return locus.upper() in EXCLUDE
-
-
-def exclude(names):
-    """Replace the exclusion list. A different panel has different multicopy markers."""
-    EXCLUDE.clear()
-    EXCLUDE.update(name.upper() for name in names)
-    return len(EXCLUDE)
 
 
 # locus -> chromosome, empty until load_chromosomes runs

@@ -74,7 +74,7 @@ def load_flank_snps(panel_path, spans, config):
                 continue
             # pos is 1-based, the span's start is 0-based, so a SNP at pos == start sits one base
             # to the left of the repeat and is a flank. <= counted it as inside and dropped it
-            in_str = span and span[0] < int(pos) <= span[1]
+            in_str = span[0] < int(pos) <= span[1]
             maf_ok = float(f[maf_at]) >= config.min_maf
             if loci.is_excluded(locus) or in_str or not maf_ok:
                 continue
@@ -136,7 +136,9 @@ def flank_snps(genome_bam, panel_path, db_bed, config):
             for column in pileup:
                 for pr in column.pileups:
                     read = pr.alignment
-                    if read.is_secondary or read.is_supplementary:
+                    # pysam's default pileup flag_filter already drops secondary, duplicate and
+                    # qc-fail reads; supplementary alignments are the one class it lets through
+                    if read.is_supplementary:
                         continue
                     # a read that barely places here can't say anything about the haplotype. qc
                     # already holds amelogenin to a mapping-quality floor and this stage held none.

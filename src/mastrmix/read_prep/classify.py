@@ -27,7 +27,10 @@ def load_structure_types(loci_dir):
     structures = {}
     for path in glob.glob(loci_dir + "/*_Structure_Variant.tsv"):
         with open(path) as handle:
-            next(handle)
+            header = next(handle, None)
+            if header is not None and not header.startswith("Locus\t"):
+                # skipping the first line blind would eat a data row from a headerless file
+                raise BadInput(f"{path}: expected a 'Locus' header row, got {header[:40]!r}")
             for line in handle:
                 fields = line.rstrip("\n").split("\t")
                 if len(fields) < 4:
@@ -66,7 +69,8 @@ def _feed_unique(source, sink, stats):
             if not all(record):
                 stats["truncated"] += 1
                 break  # a half-written final record, don't feed the aligner a broken one
-            name = header[1:].split(maxsplit=1)[0] if len(header) > 1 else ""
+            name = header[1:].split(maxsplit=1)
+            name = name[0] if name else ""
             if name in seen:
                 stats["duplicate"] += 1
                 continue
@@ -129,7 +133,7 @@ def _remap(bam, ref, threads, stats):
             raise BadInput(
                 f"minimap2 failed on {ref} (exit {align.returncode}): {_stderr_text(err_align)}"
             )
-        if fastq.returncode not in (0, None):
+        if fastq.returncode != 0:
             raise BadInput(
                 f"samtools fastq failed on {bam} (exit {fastq.returncode}): "
                 f"{_stderr_text(err_fastq)}"
@@ -197,15 +201,13 @@ def classify(iso_dir, loci_dir, mix, config, pattern=ISO_PATTERN):
     suffix = pattern.format(mix=mix)
     bams = sorted(glob.glob(f"{iso_dir}/*{suffix}"))
     if not bams:
-        # the glob matching nothing used to sail straight through to empty output and exit 0,
-        # which any batch harness reads as success
         raise RuntimeError(f"no per-locus reads found: nothing in {iso_dir} matches *{suffix}")
 
     rows = []
     status = []
     duplicates = 0
     for bam in bams:
-        locus = os.path.basename(bam).replace(suffix, "")
+        locus = os.path.basename(bam).removesuffix(suffix)
         if loci.is_excluded(locus):
             status.append((locus, "excluded", "on the exclude list"))
             continue

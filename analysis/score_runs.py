@@ -16,12 +16,18 @@ alone contribute rather than a clean measurement of it.
 
 import argparse
 import json
+import re
 import sys
 from collections import defaultdict
 from pathlib import Path
 
-# run as a script from anywhere, so src has to be on the path before mastrmix imports
+# run as a script from anywhere, so src has to be on the path before the mastrmix imports,
+# and this dir before build_mixtures
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+# the header reader is the builder's; one copy, or the two parsers drift
+from build_mixtures import _header  # noqa: E402
 
 from mastrmix import loci  # noqa: E402
 from mastrmix.config import Config  # noqa: E402
@@ -74,15 +80,6 @@ class LengthOnly:
         return {(".", ".", f"CE{ce:g}", ce): reads for ce, reads in pooled.items()}
 
 
-def _header(handle):
-    # the first line that is not a comment is the header; a tsv people hand-edit tends to grow
-    # a note at the top, and reading that as the header loses every column
-    for line in handle:
-        if line.strip() and not line.startswith("#"):
-            return {name: i for i, name in enumerate(line.rstrip("\n").split("\t"))}
-    return {}
-
-
 def truth_map(samples_tsv, truth_dir):
     """{short code: {LOCUS: (a1, a2)}} using the truth column of the samples file."""
     wanted = {}
@@ -99,9 +96,22 @@ def truth_map(samples_tsv, truth_dir):
 
 
 def parse_name(mixture):
-    """C9_T1 -> ('C', 9, 'T', 1). The ratio is written into the name, so truth needs no lookup."""
-    left, right = mixture.split("_")
-    return left[0], int(left[1:]), right[0], int(right[1:])
+    """C9_T1 -> ('C', 9.0, 'T', 1.0), or None when the name is not two code+ratio halves.
+
+    The ratio is written into the name, so truth needs no lookup. Anchored on the trailing
+    number, since the builder is name-agnostic and takes float ratios - one letter and an
+    int was narrower than what it builds.
+    """
+    parts = mixture.split("_")
+    if len(parts) != 2:
+        return None
+    out = []
+    for half in parts:
+        found = re.fullmatch(r"(.+?)(\d+(?:\.\d+)?)", half)
+        if not found:
+            return None
+        out += [found.group(1), float(found.group(2))]
+    return tuple(out)
 
 
 def axis_counts(run_dir):
@@ -174,7 +184,7 @@ def score_run(run_dir, truths, config, stutter_path):
                 "pair": f"{major_code}:{minor_code}",
                 "major_sample": major_code,
                 "minor_sample": minor_code,
-                "ratio": f"{max(left_ratio, right_ratio)}:{min(left_ratio, right_ratio)}",
+                "ratio": f"{max(left_ratio, right_ratio):g}:{min(left_ratio, right_ratio):g}",
                 "phi_truth": f"{phi_truth:.4f}",
                 "phi_called": f"{phi:.4f}",
                 "phi_source": qc.get("ratio_source", ""),
@@ -238,6 +248,11 @@ def main():
     skipped = []
     for run_dir in sorted(Path(args.runs).iterdir()):
         if not (run_dir / "run_manifest.json").exists():
+            continue
+        if parse_name(run_dir.name) is None:
+            # anything can sit under --runs; a dir whose name carries no pair and ratio is not
+            # a mixture, so say so and move on rather than die mid-sweep
+            print(f"cannot read a pair and ratio from {run_dir.name!r}, skipped", file=sys.stderr)
             continue
         scored = score_run(run_dir, truths, config, args.stutter)
         if scored:

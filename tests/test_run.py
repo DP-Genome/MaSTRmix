@@ -3,6 +3,8 @@ into one."""
 
 import json
 
+import pytest
+
 from mastrmix.io import BadInput, Sample
 from mastrmix.run import (
     DEFAULT_BED,
@@ -209,6 +211,14 @@ def test_main_refuses_a_config_that_does_not_load(tmp_path, capsys):
     assert "bad config file" in capsys.readouterr().err
 
 
+def test_a_mistyped_command_line_exits_bad_input_not_no_data(capsys):
+    # pins the exit code _ArgumentParser exists to fix
+    with pytest.raises(SystemExit) as caught:
+        main_with(["M1"])  # missing the required --mixtures
+    assert caught.value.code == EXIT_BAD_INPUT
+    assert "usage" in capsys.readouterr().err
+
+
 def test_write_tsv_and_write_peeled_round_trip(tmp_path):
     path = tmp_path / "rows.tsv"
     write_tsv(path, ("a", "b"), [(1, "x"), (2, "y")])
@@ -234,13 +244,20 @@ def test_the_manifest_records_the_assets_and_the_flag(tmp_path):
     from mastrmix.sample_analysis.qc import SampleQC
 
     args = argparse.Namespace(
-        mixture="M1", allow_uncalibrated=True, loci_dir=None, mixtures="mix", out="out"
+        mixture="M1",
+        allow_uncalibrated=True,
+        assets="assets",
+        loci_dir=None,
+        mixtures="mix",
+        out="out",
     )
     qc_result = SampleQC(2, 2, 0, 0.75, (0.7, 0.8), "Y", 0.75, None, 0.74)
     path = tmp_path / "manifest.json"
     write_manifest(path, args, default_config(), qc_result, {"panel": tmp_path}, {"loci": 40})
     manifest = json.loads(path.read_text())
     assert manifest["options"]["allow_uncalibrated"] is True
+    # a defaulted --loci-dir is resolved before recording, like every other defaulted asset
+    assert manifest["options"]["loci_dir"] == f"assets/{DEFAULT_LOCI}"
     assert "panel" in manifest["inputs"]
 
 

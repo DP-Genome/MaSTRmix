@@ -138,7 +138,7 @@ def deconvolve(sample, model, config, phi, n_males=2, n_females=0):
     return Deconvolution(sample, model, config, phi, n_males, n_females).profiles()
 
 
-def possibilities(sample, model, config, phi, major, n_males=2, n_females=0):
+def possibilities(sample, model, config, phi, n_males=2, n_females=0):
     """Both contributors' near-ties, keyed by locus, as (contributor, genotype, reason) rows."""
     return Deconvolution(sample, model, config, phi, n_males, n_females).possibilities()
 
@@ -203,16 +203,14 @@ def _pinned(candidates, ploidies, phi, which, chosen, tolerance):
     ]
     out = []
     for index, (snp, structure, ce) in enumerate(chosen):
-        pinned = {identity[index] for identity in agreeing if index < len(identity)}
+        pinned = {identity[index] for identity in agreeing}
         out.append((snp, structure, ce) if len(pinned) == 1 else (".", ".", ce))
     return out
 
 
 def _clamp(phi):
-    # if the ratio estimate failed upstream, assume a balanced mix so we still produce something;
-    # keep it off the 0/1 edges so a chromosome copy never has zero or negative expected depth
-    if phi is None:
-        phi = 0.5
+    # keep phi off the 0/1 edges so a chromosome copy never has zero or negative expected depth.
+    # a failed ratio estimate never lands here - run.py refuses the run while phi is still None
     return min(max(phi, 0.01), 0.99)
 
 

@@ -49,15 +49,9 @@ class StutterModel:
         # as a real allele rather than a taller neighbour's stutter. config.stutter_band_sd.
         self.band = band
 
-    def __contains__(self, locus):
-        return locus in self.ratios
-
     def is_calibrated(self, locus):
         # run.py drops a locus with no row rather than call it unpeeled
         return locus in self.ratios
-
-    def __getitem__(self, locus):
-        return self.ratios[locus]
 
     COLUMNS = ("locus", "sr_minus", "sr_plus", "sd_minus", "sd_plus", "n_obs")
 
@@ -103,8 +97,8 @@ class StutterModel:
 
         Inside a branch the peaks are block vectors, not lengths, so two alleles of the same
         length but different block counts stay apart - which is the whole reason for keeping the
-        motif. Where the motif didn't parse we fall back to peeling on CE, which is what the
-        tool did everywhere before.
+        motif. Where the motif didn't parse we fall back to peeling on CE, the fallback
+        neighbours() describes.
 
         pass a list as `ledger` and each residue a non-allele peak hands back comes as
         (branch, from_identity, to_identity, reads) - which peak gave reads to which allele. the
@@ -184,9 +178,8 @@ class StutterModel:
             if height > explained:
                 real.add(key)
 
-        # pass 2a: each real allele reclaims the stutter it threw onto a real co-allele. stutter
-        # lands on a neighbour whether or not that neighbour is a real allele too, and peeling it
-        # there is what keeps a heterozygote balanced. only real alleles get a turn here.
+        # pass 2a: each real allele reclaims the stutter it threw onto a real co-allele - the
+        # docstring's heterozygote case. only real alleles get a turn here.
         counts = dict(histogram)
         for allele in sorted(real, key=lambda k: (histogram[k], _order(k)), reverse=True):
             for step, ratio in ((-1, stutter.sr_minus), (1, stutter.sr_plus)):

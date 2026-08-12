@@ -1,5 +1,6 @@
 """turning per-read SNP bases into an aligned pattern, one char per position."""
 
+from mastrmix import motif
 from mastrmix.read_prep.patterns import ANNOTATION, PREFIX, patterns
 from tests.conftest import ROOT
 
@@ -56,6 +57,16 @@ def test_an_inline_annotation_is_stripped_too():
     assert ANNOTATION.sub("", PREFIX.sub("", contig)) == "ATAG[1]AGGG[2]GATA[11]"
 
 
+def test_blocks_after_an_annotation_are_not_silently_eaten():
+    # no shipped contig is shaped like this, but a swapped reference could be. the annotation
+    # stays on the name and the motif fails to parse, so the read comes out unknown instead of
+    # carrying a truncated structure that looks real
+    contig = "DYS570_CE18_[TTTC]18_-27A>T_[TTTC]2"
+    left = ANNOTATION.sub("", PREFIX.sub("", contig))
+    assert "[TTTC]2" in left
+    assert motif.parse(left) is None
+
+
 def test_loci_keep_their_own_position_order():
     rows = [
         row("r1", "VWA", "16", "VWA_CE16_[TAGA]12", "100:A"),
@@ -64,3 +75,35 @@ def test_loci_keep_their_own_position_order():
     pattern_rows, legend = patterns(rows, PANEL)
     assert {r[0]: r[5] for r in pattern_rows} == {"r1": "A", "r2": "C"}
     assert {(loc, pos) for loc, _i, pos, *_r in legend} == {("VWA", 100), ("TPOX", 900)}
+
+
+def test_legend_metadata_is_keyed_by_locus_as_well_as_position(tmp_path):
+    # _load_panel_meta's comment carries the why; the panel spells vWA the way the kit does,
+    # so the key has to fold case the way join does
+    panel = tmp_path / "panel.tsv"
+    panel.write_text(
+        "locus\tchr_hg38\tpos_hg38\trsid\tref\talt\n"
+        "vWA\tchr12\t100\trs1\tA\tG\n"
+        "TPOX\tchr2\t100\trs2\tC\tT\n"
+    )
+    rows = [
+        row("r1", "VWA", "16", "VWA_CE16_[TAGA]12", "100:A"),
+        row("r2", "TPOX", "8", "TPOX_CE8_[AATG]8", "100:C"),
+    ]
+    legend = patterns(rows, panel)[1]
+    assert {(loc, rsid, ref, alt) for loc, _i, _pos, rsid, ref, alt in legend} == {
+        ("VWA", "rs1", "A", "G"),
+        ("TPOX", "rs2", "C", "T"),
+    }
+
+
+def test_a_multi_allelic_site_keeps_every_rsid(tmp_path):
+    # pins the rsid accumulation _load_panel_meta documents
+    panel = tmp_path / "panel.tsv"
+    panel.write_text(
+        "locus\tchr_hg38\tpos_hg38\trsid\tref\talt\n"
+        "VWA\tchr12\t100\trs1\tA\tG\n"
+        "VWA\tchr12\t100\trs2\tA\tT\n"
+    )
+    rows = [row("r1", "VWA", "16", "VWA_CE16_[TAGA]12", "100:A")]
+    assert patterns(rows, panel)[1] == [("VWA", 0, 100, "rs1,rs2", "A", "G,T")]
