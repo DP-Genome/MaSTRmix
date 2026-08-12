@@ -163,9 +163,7 @@ def score_run(run_dir, truths, config, stutter_path):
     # amplification dropouts. molecules.tsv is written before either, and a dropped locus was
     # never called, so scoring it would grade calls the profiles do not contain
     refused = _dropped_loci(run_dir)
-    for locus in [
-        x for x in list(sample.molecules) if x in refused or not model.is_calibrated(x)
-    ]:
+    for locus in [x for x in list(sample.molecules) if x in refused or not model.is_calibrated(x)]:
         sample.molecules.pop(locus)
         sample.depth.pop(locus, None)
         sample.informative.discard(locus)

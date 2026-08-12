@@ -98,8 +98,7 @@ def test_a_dropout_the_run_refused_is_not_scored(tmp_path):
     )
     (run_dir / "informative_snps.tsv").write_text("locus\tindex\tpos\trsid\tref\talt\n")
     (run_dir / "locus_status.tsv").write_text(
-        "locus\tstatus\tdetail\n"
-        "DROPME\tamplification_dropout\tshare 0.00100 vs expected 0.50000\n"
+        "locus\tstatus\tdetail\nDROPME\tamplification_dropout\tshare 0.00100 vs expected 0.50000\n"
     )
     stutter = tmp_path / "stutter.tsv"
     stutter.write_text(
