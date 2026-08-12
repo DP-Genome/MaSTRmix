@@ -5,7 +5,7 @@ import os
 import random
 import sys
 from collections import Counter, defaultdict
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from itertools import combinations_with_replacement
 from pathlib import Path
 from statistics import median, quantiles
@@ -250,28 +250,29 @@ def _informative_ratio(sample, model, config):
     return median(shares)
 
 
-def _autosomal_depth_ratio(sample, model, config):
-    # fallback for when Y can't do it (a female in the mix, or the men share too many alleles).
-    # grid-search phi and let each locus pick its best pair of genotypes. unlike the SNP split
-    # this handles homozygotes, since a homozygote is one allele at phi, not two at phi/2.
-    loci_alleles = []
+GRID = [0.50 + 0.005 * i for i in range(101)]
+
+
+def _locus_misfits(sample, model, config):
+    """One misfit curve over the phi grid per fitted locus.
+
+    Each locus's curve is independent of the others, so the fit is the argmin of their sum, and
+    the interval can resample the curves with multiplicity instead of refitting from scratch.
+    """
+    curves = []
     for locus in sample.molecules:
         if not loci.is_autosomal(locus):
             continue
         pooled = defaultdict(float)
         for a in call_alleles(sample, locus, model, config.noise):
             pooled[a.ce] += a.reads
-        if len(pooled) >= 2:
-            loci_alleles.append(pooled)
-    if not loci_alleles:
-        return None
-
-    def misfit(phi):
-        total = 0.0
-        for pooled in loci_alleles:
-            alleles = sorted(pooled)
-            depth = sum(pooled.values())
-            obs = {a: pooled[a] / depth for a in pooled}
+        if len(pooled) < 2:
+            continue
+        alleles = sorted(pooled)
+        depth = sum(pooled.values())
+        obs = {a: pooled[a] / depth for a in pooled}
+        curve = []
+        for phi in GRID:
             best = None
             for g1 in combinations_with_replacement(alleles, 2):
                 for g2 in combinations_with_replacement(alleles, 2):
@@ -281,18 +282,33 @@ def _autosomal_depth_ratio(sample, model, config):
                     )
                     if best is None or err < best:
                         best = err
-            total += best
-        return total
+            curve.append(best)
+        curves.append(curve)
+    return curves
 
-    grid = [0.50 + 0.005 * i for i in range(101)]
-    scores = [misfit(phi) for phi in grid]
+
+def _phi_from_curves(curves, weights=None):
+    if not curves:
+        return None
+    weights = weights or [1] * len(curves)
+    scores = [
+        sum(w * curve[i] for w, curve in zip(weights, curves, strict=True))
+        for i in range(len(GRID))
+    ]
     # a flat surface means the loci here cannot tell one ratio from another: every genotype pair
     # the search allows fits every phi equally well. min() would still return the first grid point
     # and hand back 0.5, which reads as "balanced" when it means "no information", and a genuinely
     # skewed mixture then gets split down the middle. say nothing instead.
     if max(scores) - min(scores) < FLAT:
         return None
-    return grid[scores.index(min(scores))]
+    return GRID[scores.index(min(scores))]
+
+
+def _autosomal_depth_ratio(sample, model, config):
+    # fallback for when Y can't do it (a female in the mix, or the men share too many alleles).
+    # grid-search phi and let each locus pick its best pair of genotypes. unlike the SNP split
+    # this handles homozygotes, since a homozygote is one allele at phi, not two at phi/2.
+    return _phi_from_curves(_locus_misfits(sample, model, config))
 
 
 BOOTSTRAP_DRAWS = 200
@@ -303,18 +319,19 @@ def _depth_interval(sample, model, config, point):
 
     The fit is a grid search over a misfit sum, not a likelihood, so there is no threshold to read
     an interval off the surface. Resampling the loci says the same thing the Y interval says -
-    how much the estimate moves when the loci change - without assuming a distribution. Reported
-    as (point, point) when there is nothing to resample.
+    how much the estimate moves when the loci change - without assuming a distribution. A draw
+    picks loci with replacement, and a locus drawn twice counts twice: the misfit curves are
+    summed under the draw's multiplicities, so a draw is a true resample and not a subset.
+    Reported as (point, point) when there is nothing to resample.
     """
-    usable = [locus for locus in sample.molecules if loci.is_autosomal(locus)]
-    if len(usable) < 3:
+    curves = _locus_misfits(sample, model, config)
+    if len(curves) < 3:
         return (point, point)
     seeded = random.Random(0)  # fixed, so a rerun of the same sample gives the same interval
     draws = []
     for _ in range(BOOTSTRAP_DRAWS):
-        picked = [seeded.choice(usable) for _ in usable]
-        subset = replace(sample, molecules={k: sample.molecules[k] for k in picked})
-        value = _autosomal_depth_ratio(subset, model, config)
+        counts = Counter(seeded.choices(range(len(curves)), k=len(curves)))
+        value = _phi_from_curves([curves[i] for i in counts], list(counts.values()))
         if value is not None:
             draws.append(value)
     if len(draws) < 20:

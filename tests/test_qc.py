@@ -1,7 +1,13 @@
 import pytest
 
 from mastrmix.io import Sample
-from mastrmix.sample_analysis.qc import AmplificationBaseline, qc, qc_from_bam
+from mastrmix.sample_analysis.qc import (
+    GRID,
+    AmplificationBaseline,
+    _phi_from_curves,
+    qc,
+    qc_from_bam,
+)
 from mastrmix.sample_analysis.stutter import LocusStutter, StutterModel
 from tests.conftest import default_config
 
@@ -256,3 +262,12 @@ def test_with_no_dosage_the_unexplained_contributor_still_defaults_female():
     loci_map.update(repeat("AUT", 3, [(10, 300), (13, 300), (16, 300), (19, 300)]))
     r = run(loci_map)
     assert (r.n_contributors, r.n_males, r.n_females) == (2, 1, 1)
+
+
+def test_a_locus_drawn_twice_counts_twice_in_the_resample():
+    # two quadratic misfit curves with minima at 0.6 and 0.8: equal weight lands between them,
+    # weight 3:1 pulls the fit toward the heavier locus - the duplicates are the bootstrap
+    c1 = [(phi - 0.6) ** 2 for phi in GRID]
+    c2 = [(phi - 0.8) ** 2 for phi in GRID]
+    assert _phi_from_curves([c1, c2]) == pytest.approx(0.7)
+    assert _phi_from_curves([c1, c2], [3, 1]) == pytest.approx(0.65)
