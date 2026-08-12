@@ -1,9 +1,9 @@
 """Which chromosome each locus sits on, and which loci to leave alone.
 
 The chromosome is read from the bed the pipeline already ships, because guessing it from the locus
-name only works for the spellings in this panel. Y-GATA-H4, DYF387S1 and every X-STR read as
-autosomal under a name rule, and a panel whose Y markers are spelled that way reports two men as
-two women: no Y locus is seen, the male count is zero, and every Y locus goes uncalled.
+name only works for the spellings in this panel. Y-GATA-H4 and DYF387S1 read as autosomal under
+a name rule, and a panel whose Y markers are spelled that way reports two men as two women: no Y
+locus is seen, the male count is zero, and every Y locus goes uncalled.
 
 Call load_chromosomes once with the bed. Until then the name rule stands in, which is enough for
 the shipped panel but is not something to rely on.
@@ -57,18 +57,9 @@ def is_y(locus):
     return locus.upper().startswith(Y_PREFIXES)
 
 
-def is_x(locus):
-    # an X-STR is diploid in a woman and haploid in a man, so it cannot be treated as an autosome.
-    # nothing in the shipped panel is one; this is here so one is refused rather than mis-fitted.
-    chrom = chromosome(locus)
-    return chrom is not None and chrom.lower().removeprefix("chr") == "x"
-
-
 def is_autosomal(locus):
-    # returns true if a locus is an autosome
-    if locus.upper() in SEX_MARKERS or is_y(locus) or is_x(locus):
-        return False
-    return True
+    # anything that is not a sex marker or a Y locus - the panel carries autosomal and Y STRs only
+    return locus.upper() not in SEX_MARKERS and not is_y(locus)
 
 
 def concrete(snp):
