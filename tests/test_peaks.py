@@ -4,7 +4,7 @@ from mastrmix.sample_analysis.stutter import LocusStutter, StutterModel
 
 
 def model():
-    return StutterModel({"TEST": LocusStutter(0.10, 0.05, 0.0, 0.0, 9)})
+    return StutterModel({"TEST": LocusStutter(0.10, 0.05, 0.0, 0.0, 9)}, band=2.0)
 
 
 def sample_with(molecules, depth):

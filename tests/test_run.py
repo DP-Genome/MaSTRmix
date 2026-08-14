@@ -90,7 +90,7 @@ def test_possibilities_records_what_an_unresolved_call_was_choosing_between(tmp_
 def test_uncalibrated_loci_are_dropped_and_recorded():
     # an uncalibrated locus reaches the fit unpeeled, so its stutter still looks like an allele.
     # it has to come out of the sample and leave a trace, or the locus just quietly disappears.
-    model = StutterModel({"AUT0": LocusStutter(0.08, 0.04, 0.0, 0.0, 9)})
+    model = StutterModel({"AUT0": LocusStutter(0.08, 0.04, 0.0, 0.0, 9)}, band=2.0)
     sample = Sample(
         "test",
         molecules={
@@ -110,7 +110,7 @@ def test_uncalibrated_loci_are_dropped_and_recorded():
 
 
 def test_allow_uncalibrated_keeps_the_locus_but_still_records_it():
-    model = StutterModel({})
+    model = StutterModel({}, band=2.0)
     sample = Sample(
         "test", molecules={"D3S1358": [(".", "S", "[AGAT]16", 16.0, 100)]}, depth={"D3S1358": 100}
     )
@@ -227,7 +227,7 @@ def test_write_tsv_and_write_peeled_round_trip(tmp_path):
     write_tsv(path, ("a", "b"), [(1, "x"), (2, "y")])
     assert path.read_text().splitlines() == ["a\tb", "1\tx", "2\ty"]
 
-    model = StutterModel({"AUT0": LocusStutter(0.1, 0.0, 0.0, 0.0, 9)})
+    model = StutterModel({"AUT0": LocusStutter(0.1, 0.0, 0.0, 0.0, 9)}, band=2.0)
     sample = Sample(
         "m", {"AUT0": [(".", "AGATn", "[AGAT]12", 12.0, 100.0)]}, {"AUT0": 100.0}, set()
     )

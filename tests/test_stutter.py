@@ -4,7 +4,7 @@ from mastrmix.sample_analysis.stutter import LocusStutter, StutterModel
 
 
 def model():
-    return StutterModel({"TEST": LocusStutter(0.10, 0.05, 0.0, 0.0, 9)})
+    return StutterModel({"TEST": LocusStutter(0.10, 0.05, 0.0, 0.0, 9)}, band=2.0)
 
 
 def test_peel_collapses_stutter_into_the_allele():
@@ -146,7 +146,7 @@ def test_a_lone_stutter_product_absorbs_the_whole_ratio():
     # the parent's ratio is split over the products that were seen, not over the whole lattice.
     # with one observed product that product takes all of it, which is what keeps the peel from
     # leaving residue behind when a compound repeat's other products have no reads.
-    model = StutterModel({"AUT0": LocusStutter(0.10, 0.0, 0.0, 0.0, 9)})
+    model = StutterModel({"AUT0": LocusStutter(0.10, 0.0, 0.0, 0.0, 9)}, band=2.0)
     # [AGAT]11_[AGAC]6 can lose a repeat in either block, but only one product has any reads
     molecules = [
         (".", "AGATn_AGACn", "[AGAT]11_[AGAC]6", 17.0, 1000.0),
@@ -183,8 +183,8 @@ def test_a_table_round_trips_through_the_tsv(tmp_path):
     # from_tsv is what the pipeline actually loads, and nothing exercised it, so a change to the
     # column order would only surface on a real run
     path = tmp_path / "stutter.tsv"
-    StutterModel({"AUT0": LocusStutter(0.11, 0.04, 0.01, 0.02, 9)}).to_tsv(path)
-    back = StutterModel.from_tsv(path)
+    StutterModel({"AUT0": LocusStutter(0.11, 0.04, 0.01, 0.02, 9)}, band=2.0).to_tsv(path)
+    back = StutterModel.from_tsv(path, band=2.0)
     assert back.ratios["AUT0"].sr_minus == pytest.approx(0.11)
     assert back.ratios["AUT0"].sr_plus == pytest.approx(0.04)
     assert back.ratios["AUT0"].n_obs == 9
@@ -199,7 +199,7 @@ def test_a_junk_row_is_skipped_rather_than_killing_the_load(tmp_path):
         "BAD\tnot_a_number\t0.04\t0.01\t0.02\t9\n"
         "SHORT\t0.11\n"
     )
-    model = StutterModel.from_tsv(path)
+    model = StutterModel.from_tsv(path, band=2.0)
     assert sorted(model.ratios) == ["AUT0"]
 
 
@@ -220,7 +220,7 @@ def test_the_band_widens_with_the_measured_spread():
 def test_an_empty_stutter_table_loads_as_an_empty_model(tmp_path):
     path = tmp_path / "stutter.tsv"
     path.write_text("")
-    assert StutterModel.from_tsv(path).ratios == {}
+    assert StutterModel.from_tsv(path, band=2.0).ratios == {}
 
 
 def test_a_reordered_stutter_header_is_refused_not_misread(tmp_path):
@@ -230,14 +230,14 @@ def test_a_reordered_stutter_header_is_refused_not_misread(tmp_path):
         "locus\tsd_minus\tsd_plus\tsr_minus\tsr_plus\tn_obs\nTEST\t0.0\t0.0\t0.1\t0.05\t9\n"
     )
     with pytest.raises(RuntimeError, match="header"):
-        StutterModel.from_tsv(path)
+        StutterModel.from_tsv(path, band=2.0)
 
 
 def test_second_order_stutter_folds_up_the_chain_not_into_the_profile():
     # 15 throws 1300 onto 14, and 14's reads slip again on re-amplification, so 170 at 13 is
     # the cascade. before the cascade rule 13 survived pass 1 as an allele and pass 2b even
     # grew it with a share of 14's residue - a phantom exactly the size of a skewed minor
-    chain = StutterModel({"TEST": LocusStutter(0.13, 0.05, 0.01, 0.0, 9)})
+    chain = StutterModel({"TEST": LocusStutter(0.13, 0.05, 0.01, 0.0, 9)}, band=2.0)
     molecules = [
         ("A", "AGATn", "[AGAT]15", 15.0, 10000),
         ("A", "AGATn", "[AGAT]14", 14.0, 1300),
@@ -251,7 +251,7 @@ def test_second_order_stutter_folds_up_the_chain_not_into_the_profile():
 def test_a_real_co_allele_under_a_stutter_peak_survives_the_cascade():
     # the cascade explains only the ratio times the stutter peak's height. 800 reads at 13 is
     # far more than 0.15 x 1300, so it is an allele in its own right
-    chain = StutterModel({"TEST": LocusStutter(0.13, 0.05, 0.01, 0.0, 9)})
+    chain = StutterModel({"TEST": LocusStutter(0.13, 0.05, 0.01, 0.0, 9)}, band=2.0)
     molecules = [
         ("A", "AGATn", "[AGAT]15", 15.0, 10000),
         ("A", "AGATn", "[AGAT]14", 14.0, 1300),

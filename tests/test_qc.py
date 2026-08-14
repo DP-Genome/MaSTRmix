@@ -13,7 +13,7 @@ from tests.conftest import default_config
 
 
 def build(loci):
-    model = StutterModel({name: LocusStutter(0.08, 0.04, 0.0, 0.0, 9) for name in loci})
+    model = StutterModel({name: LocusStutter(0.08, 0.04, 0.0, 0.0, 9) for name in loci}, band=2.0)
     mol, depth = {}, {}
     for name, alleles in loci.items():
         mol[name] = [(".", "AGATn", f"[AGAT]{int(ce)}", float(ce), n) for ce, n in alleles]
@@ -112,7 +112,7 @@ def test_informative_priority_uses_the_flank_snp_ratio():
     # refuses fewer - its comment has the reason
     four = [(10, 300), (13, 300), (16, 300), (19, 300)]
     names = ["AUT0", "AUT1", "INF0", "INF1"]
-    model = StutterModel({n: LocusStutter(0.08, 0.04, 0.0, 0.0, 9) for n in names})
+    model = StutterModel({n: LocusStutter(0.08, 0.04, 0.0, 0.0, 9) for n in names}, band=2.0)
     split = [
         ("A", "AGATn", "[AGAT]12", 12.0, 700),
         ("T", "AGATn", "[AGAT]12", 12.0, 300),

@@ -66,3 +66,26 @@ def test_a_mapped_read_on_a_ce_less_contig_is_counted_unparsed_not_dropped():
     vwa = table[1]
     assert vwa[1] == 0  # no read carried a length
     assert vwa[9] == 1  # the mapped CE-less read, counted; the unmapped one stays dropped
+
+
+def test_an_all_unparsed_locus_still_reports_its_structure_labels():
+    # the zero row used to hardcode structure_types_total = 0, but classify labelled every one
+    # of these reads, and the column claims to count those labels with no carve-out
+    rows = [
+        ("VWA", "r1", "WEIRD_NAME", "", "Simple"),
+        ("VWA", "r2", "OTHER_WEIRD_NAME", "", "Compound"),
+    ]
+    (row,) = axis_table(rows)
+    assert row[7] == 2  # both labels counted even though nothing parsed
+    assert row[9] == 2  # and both reads are on the record as unparsed
+
+
+def test_a_modal_ce_tie_does_not_depend_on_read_order():
+    # equal depth at two lengths took whichever CE minimap2 happened to emit first; the report
+    # has to be a function of the data, so a tie takes the smaller CE from either order
+    rows = [
+        ("TPOX", "r1", "TPOX_CE8_[AATG]8", "8", "Simple"),
+        ("TPOX", "r2", "TPOX_CE11_[AATG]11", "11", "Simple"),
+    ]
+    assert axis_table(rows)[0][2] == "8"
+    assert axis_table(rows[::-1])[0][2] == "8"

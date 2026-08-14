@@ -40,9 +40,14 @@ def axis_table(rows):
     kinds = defaultdict(set)
     unparsed = Counter()
     for locus, _read_id, contig, ce, structure in rows:
+        if not ce and (not contig or contig == "*"):
+            continue  # truly unmapped: no length and no contig to blame
+        # the structure label is classify's, carried by every mapped read - whether the contig
+        # parses has no bearing on it, and counting it only after a successful parse undercounted
+        # exactly the loci the unparsed column exists to flag
+        if structure:
+            kinds[locus].add(structure)
         if not ce:
-            if not contig or contig == "*":
-                continue  # truly unmapped: no length and no contig to blame
             # mapped, but the contig name carries no CE token. classify hands these over with
             # ce="" too, and dropping them here made a broken catalogue look thin instead of
             # unparsed
@@ -54,17 +59,20 @@ def axis_table(rows):
             unparsed[locus] += 1
             continue
         motifs[locus][ce][motif] += 1
-        kinds[locus].add(structure)
 
     table = []
     for locus in sorted(set(by_locus_ce) | set(unparsed)):
         if locus not in by_locus_ce:
             # every read here sat on a contig the grammar could not read. the locus must still
-            # show up, loudly unparsed, rather than fall out of the report
-            table.append((locus, 0, "", 0, 0, 0.0, 0, 0, "", unparsed[locus]))
+            # show up, loudly unparsed, rather than fall out of the report - and its reads were
+            # still labelled, so the label count is real even when nothing parsed
+            table.append((locus, 0, "", 0, 0, 0.0, 0, len(kinds[locus]), "", unparsed[locus]))
             continue
         counts = by_locus_ce[locus]
-        modal_ce, at_modal = counts.most_common(1)[0]
+        # ties by input order made the report depend on SAM record order; equal depth takes the
+        # smaller CE, so the report is a function of the data alone. float, because CE is a
+        # numeric string and lexical order puts 9 above 18
+        modal_ce, at_modal = min(counts.items(), key=lambda kv: (-kv[1], float(kv[0])))
         here = motifs[locus][modal_ce]
         if not here:
             table.append(

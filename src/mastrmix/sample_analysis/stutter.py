@@ -37,16 +37,20 @@ class LocusStutter:
     sr_plus: float
     sd_minus: float
     sd_plus: float
+    # observations behind the row, both directions together. the grouped calibrator writes the
+    # number of loci pooled here instead, and says so in its own docstring
     n_obs: int
 
 
 class StutterModel:
     """Holds a LocusStutter per locus and knows how to peel a locus histogram."""
 
-    def __init__(self, ratios, band=2.0):
+    def __init__(self, ratios, band):
         self.ratios = ratios
         # how many stutter SDs above the expected level a small peak has to sit before we take it
-        # as a real allele rather than a taller neighbour's stutter. config.stutter_band_sd.
+        # as a real allele rather than a taller neighbour's stutter. config.stutter_band_sd - no
+        # default here on purpose, the config supplies it. band=None marks a write-only model
+        # (the calibrators serialize one, nothing ever peels through it).
         self.band = band
 
     def is_calibrated(self, locus):
@@ -56,7 +60,7 @@ class StutterModel:
     COLUMNS = ("locus", "sr_minus", "sr_plus", "sd_minus", "sd_plus", "n_obs")
 
     @classmethod
-    def from_tsv(cls, path, band=2.0):
+    def from_tsv(cls, path, band):
         ratios = {}
         with open(path) as handle:
             header = handle.readline()  # an empty file loads as an empty model, like the baseline

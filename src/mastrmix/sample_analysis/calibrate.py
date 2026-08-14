@@ -131,35 +131,48 @@ def _calibrate_stutter(histograms, profiles, barcodes, min_gap):
     for locus, (minus, plus) in seen.items():
         if not minus and not plus:
             continue
+        sr_minus, sd_minus = _rate(minus, *floor_minus)
+        sr_plus, sd_plus = _rate(plus, *floor_plus)
         ratios[locus] = LocusStutter(
-            sr_minus=_rate(minus, floor_minus),
-            sr_plus=_rate(plus, floor_plus),
-            sd_minus=stdev(minus) if len(minus) > 1 else 0.0,
-            sd_plus=stdev(plus) if len(plus) > 1 else 0.0,
-            n_obs=len(minus),
+            sr_minus=sr_minus,
+            sr_plus=sr_plus,
+            sd_minus=sd_minus,
+            sd_plus=sd_plus,
+            n_obs=len(minus) + len(plus),
         )
-    return StutterModel(ratios)
+    return StutterModel(ratios, band=None)  # write-only: this model is serialized, never peels
 
 
-def _rate(fractions, floor):
-    """The measured ratio, or the pooled one when this locus never saw that direction at all.
+def _rate(fractions, floor, spread):
+    """The measured (ratio, sd), or the pooled pair when this locus never saw that direction.
 
     A locus whose observations are every one of them zero is not a locus with no stutter, it is a
     locus whose bin is missing from the table - DYS393 has nine such observations. Writing 0.0
     there is an assertion of certainty: the peel's band becomes 0, nothing in that direction is
     ever explained, and the first stutter read is promoted to a real allele. At a single-source
     homozygote that invents a second allele, and on a Y locus it inflates the male count.
+
+    The spread borrows with the ratio, for the same reason: the sd of those all-zero observations
+    is 0.0, and a borrowed mean applied with zero width is the same assertion of certainty one
+    field over - the peel's band collapses and a peak one read above the borrowed expectation
+    is promoted.
     """
     if fractions and any(fractions):
-        return fmean(fractions)
-    return floor
+        return fmean(fractions), stdev(fractions) if len(fractions) > 1 else 0.0
+    return floor, spread
 
 
 def _pooled(seen, direction):
-    # median over the loci that did measure this direction, so a locus with a hole in its data
-    # borrows a plausible number instead of claiming zero
+    # (median rate, median sd) over the loci that did measure this direction, so a locus with a
+    # hole in its data borrows a plausible number, with a plausible width, instead of claiming
+    # a certain zero
     rates = [fmean(pair[direction]) for pair in seen.values() if any(pair[direction])]
-    return median(rates) if rates else 0.0
+    spreads = [
+        stdev(pair[direction])
+        for pair in seen.values()
+        if any(pair[direction]) and len(pair[direction]) > 1
+    ]
+    return (median(rates) if rates else 0.0, median(spreads) if spreads else 0.0)
 
 
 def _parents(genotype, locus, min_gap):

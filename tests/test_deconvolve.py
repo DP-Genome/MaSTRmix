@@ -19,7 +19,7 @@ def build(atoms):
     # atoms: {locus: [(snp, structure, ce, reads), ...]}. every row is meant to survive the
     # stutter peel as its own atom: same-CE rows sit in different (snp, class) branches, and
     # same-branch rows are >= 2 apart or too deep to pass for a neighbour's stutter.
-    model = StutterModel({name: LocusStutter(0.08, 0.04, 0.0, 0.0, 9) for name in atoms})
+    model = StutterModel({name: LocusStutter(0.08, 0.04, 0.0, 0.0, 9) for name in atoms}, band=2.0)
     mol, depth = {}, {}
     for name, rows in atoms.items():
         mol[name] = [(snp, k, a, float(ce), n) for snp, k, a, ce, n in rows]

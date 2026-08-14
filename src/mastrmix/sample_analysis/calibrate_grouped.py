@@ -28,7 +28,7 @@ import argparse
 import sys
 from collections import defaultdict
 from pathlib import Path
-from statistics import fmean, mode, stdev
+from statistics import mode, stdev
 
 from mastrmix import loci, motif
 from mastrmix.sample_analysis.calibrate import (
@@ -36,6 +36,8 @@ from mastrmix.sample_analysis.calibrate import (
     _load_histograms,
     _load_profiles,
     _match_barcodes,
+    _pooled,
+    _rate,
     observations,
 )
 from mastrmix.sample_analysis.stutter import LocusStutter, StutterModel
@@ -68,14 +70,21 @@ def calibrate_grouped(
         pooled_plus[unit] += plus
         per_locus[unit].append((minus, plus))
 
+    # one policy with the per-locus calibrator, one implementation: a direction nobody in the
+    # group measured borrows the across-loci median and its spread through _rate, instead of
+    # crashing on the minus side and asserting a certain zero on the plus side
+    floor_minus = _pooled(seen, 0)
+    floor_plus = _pooled(seen, 1)
     groups = {}
     for unit, minus in pooled_minus.items():
         plus = pooled_plus[unit]
+        sr_minus, borrowed_sd_minus = _rate(minus, *floor_minus)
+        sr_plus, borrowed_sd_plus = _rate(plus, *floor_plus)
         groups[unit] = LocusStutter(
-            sr_minus=fmean(minus),
-            sr_plus=fmean(plus) if plus else 0.0,
-            sd_minus=_pooled_sd(per_locus[unit], 0),
-            sd_plus=_pooled_sd(per_locus[unit], 1),
+            sr_minus=sr_minus,
+            sr_plus=sr_plus,
+            sd_minus=_pooled_sd(per_locus[unit], 0) if any(minus) else borrowed_sd_minus,
+            sd_plus=_pooled_sd(per_locus[unit], 1) if any(plus) else borrowed_sd_plus,
             n_obs=len(per_locus[unit]),
         )
 
@@ -87,7 +96,8 @@ def calibrate_grouped(
         for locus, unit in lengths.items()
         if unit in groups and not loci.is_excluded(locus)
     }
-    StutterModel(ratios).to_tsv(stutter_out)
+    # write-only: this model is serialized, never peels
+    StutterModel(ratios, band=None).to_tsv(stutter_out)
     return len(ratios), len(groups)
 
 

@@ -1,10 +1,13 @@
 """Measuring stutter and amplification against the known profiles, matching barcodes, and
 calibrating on a subset of the reference samples so the rest can be held out."""
 
+from statistics import fmean, stdev
+
 import pytest
 
 from mastrmix.sample_analysis.calibrate import (
     _calibrate_amplification,
+    _calibrate_stutter,
     _clean_directions,
     _interquartile_mean,
     _load_profiles,
@@ -73,10 +76,33 @@ def test_a_homozygote_and_a_y_locus_measure_both_directions():
     assert seen["DYS391"] == ([pytest.approx(0.1)], [pytest.approx(0.04)])
 
 
-def test_all_zero_observations_borrow_the_pooled_floor():
-    assert _rate([0.0, 0.0, 0.0], 0.06) == 0.06
-    assert _rate([], 0.06) == 0.06
-    assert _rate([0.1, 0.2], 0.06) == pytest.approx(0.15)
+def test_all_zero_observations_borrow_the_pooled_floor_and_its_spread():
+    # the sd borrows with the ratio: a borrowed mean beside the zero sd of all-zero
+    # observations hands the peel a zero-width band, the certainty _rate exists to avoid
+    assert _rate([0.0, 0.0, 0.0], 0.06, 0.02) == (0.06, 0.02)
+    assert _rate([], 0.06, 0.02) == (0.06, 0.02)
+    rate, sd = _rate([0.1, 0.2], 0.06, 0.02)
+    assert rate == pytest.approx(0.15)
+    assert sd == pytest.approx(stdev([0.1, 0.2]))
+
+
+def test_a_borrowed_direction_carries_the_pooled_spread_not_zero():
+    # DYS393's shape in miniature: the n+1 bin never has reads, so every plus observation at
+    # TPOX is zero and the direction borrows. VWA measures plus twice with different values,
+    # so the pooled spread is real, and TPOX's row must carry it rather than a certain 0.0.
+    histograms = {
+        ("b1", "VWA"): {13.0: 10.0, 14.0: 100.0, 15.0: 30.0, 16.0: 200.0, 17.0: 8.0},
+        ("b2", "VWA"): {13.0: 12.0, 14.0: 100.0, 15.0: 30.0, 16.0: 200.0, 17.0: 16.0},
+        ("b1", "TPOX"): {7.0: 9.0, 8.0: 100.0, 9.0: 0.0},
+        ("b2", "TPOX"): {7.0: 8.0, 8.0: 100.0, 9.0: 0.0},
+    }
+    profiles = {"P": {"VWA": [14.0, 16.0], "TPOX": [8.0, 8.0]}}
+    model = _calibrate_stutter(histograms, profiles, {"b1": "P", "b2": "P"}, min_gap=2)
+    tpox = model.ratios["TPOX"]
+    assert tpox.sr_plus == pytest.approx(fmean([0.04, 0.08]))  # borrowed from VWA's plus
+    assert tpox.sd_plus == pytest.approx(stdev([0.04, 0.08]))  # and its spread comes along
+    # n_obs counts both directions now, not just minus
+    assert model.ratios["VWA"].n_obs == 4
 
 
 def test_matching_drops_the_barcode_of_a_held_out_person():
