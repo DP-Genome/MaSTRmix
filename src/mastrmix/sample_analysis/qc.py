@@ -162,12 +162,12 @@ def qc(sample, model, config, amelogenin=None):
             phi, ci, source = depth, _depth_interval(sample, model, config, depth), "autosomal"
         else:
             source = "none"
-        # near 1:1 the Y ratio runs high (we always take the taller peak as the major), so use
-        # the depth fit there and just flag it as balanced. only when the depth fit actually said
-        # something - relabelling on a fit that carries no information turned a skewed mixture
-        # into a 50/50 split.
+        # near 1:1 the labels stop meaning much, so flag the run as balanced but keep the value
+        # that won: the depth fit is folded at 0.5 the same way the Y is, and on the balanced
+        # runs it sat farther from truth than the estimate it replaced. the depth fit still has
+        # to have said something, or a flat fit flags a skewed mixture as balanced.
         if phi is not None and depth is not None and abs(phi - 0.5) < config.balanced:
-            phi, ci, source = depth, _depth_interval(sample, model, config, depth), "balanced"
+            source = "balanced"
 
     return SampleQC(n_contributors, n_males, n_females, phi, ci, source, y, inf, depth)
 
